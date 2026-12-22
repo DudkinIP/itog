@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+.idea/
+*.iml
+.vercel/
+node_modules/
+*.zip
+.quota.sqlite*
+.accounts.sqlite*

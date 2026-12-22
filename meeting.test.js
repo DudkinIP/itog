@@ -1,0 +1,194 @@
+import { saveReport } from './accounts.js'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+import { localQuota } from './quota.js'
+import { server } from './server.js'
+
+test('HTTP API', async t => {
+  const cwd = process.cwd()
+  const dir = mkdtempSync('./quota-test-')
+  const env = process.env
+  process.env = { ...env, VERCEL: '', UPSTASH_REDIS_REST_URL: '', UPSTASH_REDIS_REST_TOKEN: '' }
+  process.chdir(dir)
+  t.after(() => {
+    process.env = env
+    process.chdir(cwd)
+    rmSync(dir, { recursive: true })
+  })
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const request = fetch
+  const old = process.env.OPENAI_API_KEY
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => {
+    server.close()
+    if (old === undefined) delete process.env.OPENAI_API_KEY
+    else process.env.OPENAI_API_KEY = old
+  })
+  const base = 'http://127.0.0.1:' + server.address().port
+  const post = text => request(base + '/api/summary', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text })
+  })
+  let reply
+  const provider = t.mock.method(globalThis, 'fetch', () => reply)
+  for (const path of ['/', '/app.js', '/style.css']) assert.equal((await request(base + path)).status, 200)
+  const page = await request(base)
+  assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/)
+  for (const file of ['.env', '.accounts.sqlite', '.quota.sqlite', 'database.js'])
+    assert.equal((await request(base + '/' + file)).status, 404)
+  assert.equal((await request(base + '/api/summary', {
+    method: 'POST', headers: { 'Sec-Fetch-Site': 'cross-site' }
+  })).status, 403)
+  delete process.env.OPENAI_API_KEY
+  assert.equal((await post('встреча')).status, 503)
+  process.env.OPENAI_API_KEY = 'test'
+  assert.equal((await post('   ')).status, 400)
+  assert.equal((await post('a'.repeat(50001))).status, 413)
+  assert.equal(provider.mock.callCount(), 0)
+  const status = async () => (await request(base + '/api/summary')).json()
+  assert.deepEqual(await status(), { limit: 10, remaining: 10, nextAt: null })
+  const success = tasks => Response.json({ choices: [{ message: {
+    content: JSON.stringify({ summary: ['Итог', ' Итог '], tasks })
+  } }] })
+  reply = success([])
+  assert.deepEqual(await (await post('Привет')).json(), { title: 'Итог', summary: ['Итог'], tasks: [] })
+  const blocked = await post('Повтор')
+  assert.deepEqual(await status(), { limit: 10, remaining: 9, nextAt: now + 86400000 })
+  assert.equal(blocked.status, 429)
+  assert.equal(blocked.headers.get('retry-after'), '10')
+  assert.equal(provider.mock.callCount(), 1)
+  now += 10000
+  reply = success([{ action: 'Проверить', owner: 'Аня', deadline: 'завтра', quote: 'Аня проверит' }])
+  assert.deepEqual((await (await post('Аня проверит')).json()).tasks,
+    [{ action: 'Проверить', owner: 'Аня', deadline: null, quote: 'Аня проверит', done: false }])
+  now += 10000
+  reply = new Response('', { status: 429 })
+  assert.equal((await post('Привет')).status, 429)
+  now += 10000
+  reply = Response.json({})
+  assert.equal((await post('Привет')).status, 502)
+  assert.equal((await status()).remaining, 6)
+  now += 86400000
+  assert.equal((await status()).remaining, 10)
+  process.env.VERCEL = '1'
+  assert.equal((await post('Привет')).status, 503)
+  assert.equal(provider.mock.callCount(), 4)
+})
+
+test('client validation, loading, retry and empty list', async () => {
+  const nodes = {}
+  const get = key => nodes[key] ??= { value: '', children: [], classList: { toggle() {} },
+    focus() {}, replaceChildren(...items) { this.children = items }, scrollIntoView() {} }
+  let calls = 0, copied
+  runInNewContext(readFileSync('public/app.js', 'utf8'), {
+    window: { addEventListener() {} }, clearTimeout,
+    navigator: { clipboard: { writeText(text) { copied = text } } },
+    document: { querySelector: get, createElement: () => ({}) }, AbortSignal,
+    fetch: async (_, options) => !options.method ? Response.json({ remaining: 10, limit: 10 }) : ++calls === 1 ? Response.error() : Response.json({ summary: ['Выпуск в пятницу.', 'Бюджет согласован.'], tasks: [] })
+  })
+  const send = () => get('form').onsubmit({ preventDefault() {} })
+  get('#text').value = '   '
+  await send()
+  assert.equal(calls, 0)
+  assert.ok(get('#error').textContent)
+  get('#example').onclick()
+  const original = get('#text').value
+  const pending = send()
+  assert.equal(get('#submit').disabled, true)
+  await pending
+  assert.equal(get('#text').value, original)
+  assert.equal(get('#submit').textContent, 'Повторить')
+  await send()
+  assert.equal(get('#none').hidden, false)
+  assert.deepEqual(get('#summary').children.map(item => item.textContent), ['Выпуск в пятницу.', 'Бюджет согласован.'])
+  await get('#copy').onclick()
+  assert.ok(copied.includes('• Выпуск в пятницу.\n• Бюджет согласован.'))
+})
+
+test('rolling quota and exact boundaries', t => {
+  const reserve = localQuota(':memory:')
+  t.after(() => reserve.close())
+  assert.equal(reserve(0), 0)
+  assert.equal(reserve(9999), 1)
+  for (let i = 1; i < 10; i++) assert.equal(reserve(i * 10000), 0)
+  assert.equal(reserve(100000), 86300000)
+  assert.equal(reserve(86400000), 0)
+  assert.equal(reserve(86400000), 10000)
+})
+
+test('Email verification, password reset, private history, deletion and logout', async t => {
+  const request = fetch
+  const cwd = process.cwd()
+  const dir = mkdtempSync('./quota-test-')
+  const env = process.env
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const origin = 'http://127.0.0.1:' + server.address().port
+  const base = origin + '/api/account'
+  process.env = { RESEND_API_KEY: 'test', MAIL_FROM: 'test@example.com' }
+  process.chdir(dir)
+  t.after(() => {
+    server.close()
+    process.env = env
+    process.chdir(cwd)
+    rmSync(dir, { recursive: true })
+  })
+  let code
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, 'https://api.resend.com/emails')
+    code = JSON.parse(options.body).text.match(/[0-9]{8}/)[0]
+    return Response.json({ id: 'test' })
+  })
+  const post = (action, email, password, code) => request(base + '?' + action, {
+    method: 'POST', headers: { 'x-itog': '1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password, code })
+  })
+  async function register(email, password) {
+    assert.equal((await post('code', email)).status, 200)
+    assert.equal((await post('code', email)).status, 429)
+    const result = await post('confirm', email, password, code)
+    assert.equal(result.status, 200)
+    assert.equal((await post('confirm', email, password, code)).status, 400)
+    return result.headers.get('set-cookie').split(';')[0]
+  }
+  const email = 'alice@example.com'
+  const first = await register(email, 'test-password-1')
+  const bob = await register('bob@example.com', 'test-password-2')
+  now += 61000
+  await register(email, 'changed-password')
+  assert.equal((await post('login', email, 'test-password-1')).status, 401)
+  const login = await post('login', email, 'changed-password')
+  assert.equal(login.status, 200)
+  const alice = login.headers.get('set-cookie').split(';')[0]
+  const list = cookie => request(base + '?history', { headers: { cookie } })
+  assert.equal((await list(first)).status, 401)
+  for (let i = 0; i < 21; i++) await saveReport({ headers: { cookie: alice } }, { summary: [String(i)], tasks: [] })
+  const items = await (await list(alice)).json()
+  assert.equal(items.length, 20)
+  assert.deepEqual(items[0].summary, ['20'])
+  assert.deepEqual(await (await list(bob)).json(), [])
+  const headers = { origin, cookie: alice, 'x-itog': '1', 'Content-Type': 'application/json' }
+  const task = { action: 'Проверить', done: false, quote: 'Аня проверит' }
+  const saved = await saveReport({ headers }, { title: 'План', summary: ['Итог'], tasks: [task] }, 'Аня проверит')
+  const draft = { ...saved, title: 'Новый план', tasks: [{ ...task, done: true, quote: 'Подмена' }] }
+  const change = cookie => request(base + '?history', { method: 'PATCH', headers: { ...headers, cookie },
+    body: JSON.stringify(draft) })
+  assert.equal((await change(bob)).status, 409)
+  const updated = await (await change(alice)).json()
+  assert.equal(updated.title, 'Новый план')
+  assert.equal(updated.tasks[0].quote, task.quote)
+  assert.equal(updated.tasks[0].done, true)
+  assert.equal((await change(alice)).status, 409)
+  const duplicate = await request(origin + '/api/summary', { method: 'POST', headers,
+    body: JSON.stringify({ text: 'Аня проверит' }) })
+  assert.deepEqual(await duplicate.json(), { ...updated, cached: true })
+  assert.deepEqual((await (await list(alice)).json())[0], updated)
+  assert.equal((await request(base + '?history', { method: 'DELETE', headers: { cookie: alice } })).status, 403)
+  await request(base + '?history', { method: 'DELETE', headers })
+  assert.deepEqual(await (await list(alice)).json(), [])
+  await request(base + '?logout', { method: 'POST', headers })
+  assert.equal((await list(alice)).status, 401)
+})
