@@ -1,0 +1,9 @@
+**
+!/*.js
+!package.json
+!vercel.json
+!api/
+!api/*.js
+!public/
+!public/*
+*.test.js

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<title>Итог — резюме встречи</title>
+<link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script>
+<script defer src="/workspace.js"></script>
+<script defer src="/account.js"></script>
+<header><nav><strong><i>✳</i> Итог</strong><button id="theme" aria-pressed="false">☾ Тёмная тема</button><button id="help">Как это работает?</button><button id="login" hidden>Войти</button>
+<button id="history" hidden>История</button><button id="logout" hidden>Выйти</button></nav></header>
+<main>
+<aside id="notice" role="status"></aside>
+<h1>Созвон мог быть <span>письмом.</span></h1>
+<p>Вставьте расшифровку. Кот выделит главное и разложит задачи по лапкам.</p>
+<div class="grid">
+<form>
+<div><label for="text">Текст встречи</label><button type="button" id="example">Вставить пример</button></div>
+<input hidden type="file" id="file" accept=".txt,.docx">
+<textarea id="text" placeholder="Вставьте текст или перетащите TXT / DOCX сюда…&#10;&#10;— Коллеги, меня слышно?&#10;— Да, только экран не видно…" aria-describedby="error count"></textarea>
+<div class="small"><button type="button" id="upload">↑ TXT / DOCX</button><output id="count"></output><button type="button" id="clear" hidden>Очистить</button></div>
+<aside role="alert" id="error"></aside>
+<button id="submit">Подвести итоги →</button>
+<aside id="cooldown" hidden></aside>
+<aside id="quota" role="status">Проверяем лимит…</aside>
+</form>
+<section aria-label="Итоги" aria-live="polite">
+<div id="empty">
+<h2 id="joke">«Давайте на пять минут»</h2>
+<svg viewBox="0 0 360 218" aria-hidden="true">
+<g stroke="#211b29" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" fill="none">
+<ellipse cx="176" cy="197" rx="150" ry="10" fill="#211b29" stroke="none"/>
+<path fill="#ff9949" d="M75 183Q55 132 81 104Q52 86 76 16Q80 6 115 35Q138 28 166 36L201 12Q209 10 210 66Q224 104 190 118L212 191H82Z"/>
+<path stroke="none" fill="#ffbcc9" d="M78 52L82 26L100 42ZM184 40L201 25L201 54Z"/>
+<path d="M123 36L127 47M139 35L141 51M155 36L154 46M52 80L82 84M54 97L82 92M196 82L228 74M198 90L229 92"/>
+<g fill="white"><path d="M89 67H132Q130 100 100 86Q90 82 89 67ZM148 67H191Q189 100 159 86Q149 82 148 67Z"/></g>
+<path stroke-width="9" d="M117 70V75M176 70V75"/>
+<path d="M98 54L120 58M160 58L181 54M136 89H144L140 92ZM132 103Q139 99 148 103"/>
+<path fill="#fff5da" d="M104 174Q108 112 145 121L191 174Z"/>
+<path fill="#fff" d="M40 143Q10 137 20 164Q23 172 42 172M31 135H85L80 185Q58 197 37 185Z"/>
+<path stroke="#ff617a" stroke-width="6" d="M49 155L58 164L67 155"/>
+<path d="M42 121Q33 115 42 108M58 123Q67 118 60 112"/>
+<path fill="#ff9949" d="M91 166Q126 137 150 178H90"/>
+<path fill="#fbf8ff" d="M96 178H301V194H110Q96 194 96 178Z"/>
+<path fill="#d7ccff" d="M150 181L170 101Q171 94 180 94H320Q329 94 327 104L308 181Z"/>
+<path fill="#ffda40" d="M241 115L246 131L264 135L247 144L243 161L234 146L217 143L231 133Z"/>
+<path d="M266 61L277 43M279 70L303 61M248 56L245 39"/>
+</g></svg>
+<strong id="punch">Спустя 47 минут…</strong>
+<button type="button" id="next">↻ Ещё мем</button>
+</div>
+<div id="loading" hidden><div class="spinner"></div><h2>Кот ходит по клавиатуре…</h2><p>Выделяем решения и собираем задачи.</p></div>
+<article hidden>
+<div class="stamp">Кот всё записал ✎</div>
+<h2 id="meetingTitle"></h2>
+<div class="tools"><button id="edit">✎ Изменить</button><button id="pdf">Печать / PDF</button><button id="copy">Скопировать</button></div>
+<h3>Резюме встречи</h3>
+<ul id="summary"></ul>
+<h3>Задачи <span id="progress"></span></h3>
+<ul id="tasks"></ul><p id="none">На встрече задачи не обсуждали.</p>
+</article>
+</section>
+</div>
+<footer>Общий лимит — 10 запросов за 24 часа, пауза между запросами — 10 секунд.<br>Текст отправляется в OpenAI для обработки. Проверьте итоги перед отправкой команде.</footer>
+</main>
+<dialog><h2>Как это работает?</h2><p>Вставьте текст встречи или попробуйте пример. Модель OpenAI выделит решения и составит список задач.</p><p>Исполнители и сроки появятся, если участники их назвали. Кнопка «Скопировать» переносит оба раздела в буфер обмена.</p><p>В гостевом режиме история не сохраняется. После входа по почте сохраняются последние 20 итогов с цитатами из расшифровок. Для PDF нажмите «Печать / PDF» и выберите сохранение в PDF.</p><button id="close">Понятно</button></dialog>
+<dialog id="archive">
+<button id="dismiss">← Назад</button>
+<h2>История встреч</h2>
+<p id="owner"></p>
+<label for="search">Поиск по истории</label>
+<input id="search" type="search" placeholder="Название, решение, задача или имя">
+<aside id="archiveStatus" role="status"></aside>
+<div id="entries"></div>
+<button id="erase" hidden>Очистить историю</button>
+</dialog>
+<dialog id="auth">
+<button id="cancelAuth">← Назад</button>
+<h2 id="authTitle">Вход</h2>
+<p>Сохраняйте последние 20 итогов встреч в личной истории.</p>
+<form id="credentials">
+<label>Почта<input type="email" name="email" required maxlength="254" autocomplete="email"></label>
+<label id="codeField" hidden>Код из письма<input name="code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="one-time-code"></label>
+<label id="passField"><span id="passLabel">Пароль</span><input name="password" type="password" minlength="12" maxlength="128" required autocomplete="current-password"></label>
+<aside id="authMsg" role="alert"></aside>
+<button id="authGo" type="submit">Войти</button>
+</form>
+<button id="register">Регистрация</button>
+<button id="forgot">Забыли пароль?</button>
+<button id="backLogin" hidden>Уже есть аккаунт? Войти</button>
+<button id="resend" hidden>Запросить новый код</button>
+</dialog>
+<dialog id="editor">
+<form id="editForm">
+<h2>Редактирование итогов</h2>
+<label>Название<input id="editTitle" required maxlength="120"></label>
+<label>Резюме · каждый пункт с новой строки<textarea id="editPoints" required></textarea></label>
+<div id="editTasks"></div>
+<aside id="editError" role="alert"></aside>
+<button id="saveEdit">Сохранить</button>
+<button type="button" id="cancelEdit">Отмена</button>
+</form>
+</dialog>
+<dialog id="question" aria-labelledby="questionText">
+<form method="dialog">
+<h2 id="questionText"></h2>
+<button value="cancel" autofocus>Отмена</button>
+<button value="yes" id="accept">Продолжить</button>
+</form>
+</dialog>
+</html>
