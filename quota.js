@@ -1,4 +1,4 @@
-import { DatabaseSync } from 'node:sqlite'
+import { createRequire } from 'node:module'
 
 const day = 86_400_000
 const pause = 10_000
@@ -6,6 +6,7 @@ const limit = 10
 
 // Keep the read and reservation in one transaction, even across local processes.
 export function localQuota(file) {
+  const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite')
   const db = new DatabaseSync(file)
   db.exec('CREATE TABLE IF NOT EXISTS attempts (at INTEGER PRIMARY KEY)')
   function reserve(now) {

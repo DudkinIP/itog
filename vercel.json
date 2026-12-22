@@ -1,7 +1,10 @@
 {
+  "framework": null,
+  "buildCommand": null,
   "outputDirectory": "public",
   "functions": {
-    "api/summary.js": {
+    "api/*.js": {
+      "excludeFiles": "public/**",
       "maxDuration": 60
     }
   },

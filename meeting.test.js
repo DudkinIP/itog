@@ -33,7 +33,8 @@ test('HTTP API', async t => {
   })
   let reply
   const provider = t.mock.method(globalThis, 'fetch', () => reply)
-  for (const path of ['/', '/app.js', '/style.css']) assert.equal((await request(base + path)).status, 200)
+  for (const path of ['/', '/meeting-ui.js', '/workspace.js', '/account.js', '/style.css'])
+    assert.equal((await request(base + path)).status, 200)
   assert.deepEqual(await (await request(base + '/api/health')).json(), { status: 'ok' })
   const page = await request(base)
   assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/)
@@ -94,7 +95,7 @@ test('client validation, loading, retry and empty list', async () => {
   const get = key => nodes[key] ??= { value: '', children: [], classList: { toggle() {} },
     focus() {}, replaceChildren(...items) { this.children = items }, scrollIntoView() {} }
   let calls = 0, copied
-  runInNewContext(readFileSync('public/app.js', 'utf8'), {
+  runInNewContext(readFileSync('public/meeting-ui.js', 'utf8'), {
     window: { addEventListener() {} }, clearTimeout,
     navigator: { clipboard: { writeText(text) { copied = text } } },
     document: { querySelector: get, createElement: () => ({}) }, AbortSignal,

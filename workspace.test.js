@@ -31,7 +31,7 @@ function page() {
         tasks: [{ action: 'Проверить', owner: 'Аня', quote: 'Аня проверит', done: false }] })
     }
   }
-  runInNewContext(['app', 'workspace'].map(name => readFileSync('public/' + name + '.js', 'utf8')).join('\n'), context)
+  runInNewContext(['meeting-ui', 'workspace'].map(name => readFileSync('public/' + name + '.js', 'utf8')).join('\n'), context)
   return { get, context, calls: () => requests }
 }
 

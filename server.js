@@ -5,7 +5,14 @@ import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import handler from './api/summary.js'
 
-const pages = new Map([['/', 'text/html'], ['/icon.svg', 'image/svg+xml'], ['/workspace.js', 'text/javascript'], ['/account.js', 'text/javascript'], ['/app.js', 'text/javascript'], ['/style.css', 'text/css']])
+const pages = new Map([
+  ['/', 'text/html'],
+  ['/icon.svg', 'image/svg+xml'],
+  ['/meeting-ui.js', 'text/javascript'],
+  ['/workspace.js', 'text/javascript'],
+  ['/account.js', 'text/javascript'],
+  ['/style.css', 'text/css']
+])
 export const server = createServer(async (req, res) => {
   for (const { key, value } of config.headers[0].headers) res.setHeader(key, value)
   const path = req.url.split('?')[0]

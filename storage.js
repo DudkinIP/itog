@@ -1,5 +1,3 @@
-import { localStore } from './database.js'
-
 export async function store(op, key, value, seconds = 7 * 86400) {
   const { VERCEL, UPSTASH_REDIS_REST_URL: url, UPSTASH_REDIS_REST_TOKEN: token } = process.env
   if (VERCEL || url || token) {
@@ -27,5 +25,6 @@ export async function store(op, key, value, seconds = 7 * 86400) {
     return data.result
   }
 
+  const { localStore } = await import('./database.js')
   return localStore(op, key, value, seconds)
 }
