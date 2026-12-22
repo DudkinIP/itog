@@ -18,8 +18,6 @@ export default async function handler(req, res) {
     console.warn('summary:', error.code, error.status)
     return send(error.status, { code: error.code, error: error.message })
   }
-  if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin')
-    return send(403, { error: 'Отправьте запрос со страницы приложения.' })
   if (req.method === 'GET') {
     try {
       return send(200, await quotaStatus())
@@ -28,6 +26,8 @@ export default async function handler(req, res) {
     }
   }
   if (req.method !== 'POST') return send(405, { error: 'Используйте POST.' })
+  if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin')
+    return send(403, { error: 'Отправьте запрос со страницы приложения.' })
   if (req.headers['content-type']?.split(';')[0] !== 'application/json')
     return send(415, { error: 'Ожидается JSON.' })
 

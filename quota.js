@@ -1,3 +1,4 @@
+import { redisConfig, redisCommand } from './storage.js'
 import { createRequire } from 'node:module'
 
 const day = 86_400_000
@@ -61,8 +62,8 @@ export function reserveQuota() {
 }
 
 async function accessQuota(now, readOnly) {
-  const { VERCEL, UPSTASH_REDIS_REST_URL: url, UPSTASH_REDIS_REST_TOKEN: token } = process.env
-  if (!VERCEL && !url && !token) {
+  const config = redisConfig()
+  if (!config) {
     const local = localQuota('.quota.sqlite')
     try {
       return readOnly ? local.status(now) : local(now)
@@ -70,17 +71,13 @@ async function accessQuota(now, readOnly) {
       local.close()
     }
   }
-  if (!url || !token) throw Error('Missing Redis configuration')
-  const response = await fetch(url, {
-    method: 'POST', signal: AbortSignal.timeout(3000),
-    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-    body: JSON.stringify(readOnly
-      ? ['ZRANGEBYSCORE', 'itog:attempts', '(' + (now - day), '+inf']
-      : ['EVAL', script, 1, 'itog:attempts', now, day, pause, limit])
-  })
-  if (!response.ok) throw Error('Redis unavailable')
-  const { result } = await response.json()
+  const result = await redisCommand(config, readOnly
+    ? ['ZRANGEBYSCORE', 'itog:attempts', '(' + (now - day), '+inf']
+    : ['EVAL', script, 1, 'itog:attempts', now, day, pause, limit])
   if (readOnly) return result
-  if (!Number.isSafeInteger(result) || result < 0) throw Error('Invalid quota response')
-  return result
+  if (!/^\d+$/.test(String(result)) || !Number.isSafeInteger(Number(result))) {
+    console.warn('redis EVAL invalid_quota')
+    throw Error('Invalid quota response')
+  }
+  return Number(result)
 }

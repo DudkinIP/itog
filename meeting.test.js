@@ -10,7 +10,8 @@ test('HTTP API', async t => {
   const cwd = process.cwd()
   const dir = mkdtempSync('./quota-test-')
   const env = process.env
-  process.env = { ...env, VERCEL: '', UPSTASH_REDIS_REST_URL: '', UPSTASH_REDIS_REST_TOKEN: '' }
+  process.env = { ...env, VERCEL: '', UPSTASH_REDIS_REST_URL: '', UPSTASH_REDIS_REST_TOKEN: '',
+    KV_REST_API_URL: '', KV_REST_API_TOKEN: '' }
   process.chdir(dir)
   t.after(() => {
     process.env = env
