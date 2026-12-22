@@ -34,6 +34,7 @@ test('HTTP API', async t => {
   let reply
   const provider = t.mock.method(globalThis, 'fetch', () => reply)
   for (const path of ['/', '/app.js', '/style.css']) assert.equal((await request(base + path)).status, 200)
+  assert.deepEqual(await (await request(base + '/api/health')).json(), { status: 'ok' })
   const page = await request(base)
   assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/)
   for (const file of ['.env', '.accounts.sqlite', '.quota.sqlite', 'database.js'])
@@ -48,14 +49,14 @@ test('HTTP API', async t => {
   assert.equal((await post('a'.repeat(50001))).status, 413)
   assert.equal(provider.mock.callCount(), 0)
   const status = async () => (await request(base + '/api/summary')).json()
-  assert.deepEqual(await status(), { limit: 10, remaining: 10, nextAt: null })
+  assert.deepEqual(await status(), { limit: 10, remaining: 10, cooldownMs: 0, nextAt: null })
   const success = tasks => Response.json({ choices: [{ message: {
     content: JSON.stringify({ summary: ['Итог', ' Итог '], tasks })
   } }] })
   reply = success([])
   assert.deepEqual(await (await post('Привет')).json(), { title: 'Итог', summary: ['Итог'], tasks: [] })
   const blocked = await post('Повтор')
-  assert.deepEqual(await status(), { limit: 10, remaining: 9, nextAt: now + 86400000 })
+  assert.deepEqual(await status(), { limit: 10, remaining: 9, cooldownMs: 10000, nextAt: now + 86400000 })
   assert.equal(blocked.status, 429)
   assert.equal(blocked.headers.get('retry-after'), '10')
   assert.equal(provider.mock.callCount(), 1)
@@ -72,9 +73,20 @@ test('HTTP API', async t => {
   assert.equal((await status()).remaining, 6)
   now += 86400000
   assert.equal((await status()).remaining, 10)
+  reply = Response.json({ error: { code: 'insufficient_quota' } }, { status: 429 })
+  const exhausted = await post('Оплата')
+  assert.equal(exhausted.status, 503)
+  assert.equal(exhausted.headers.get('retry-after'), '900')
+  now += 10000
+  assert.equal((await (await post('Повтор')).json()).code, 'billing')
+  assert.equal((await status()).remaining, 9)
+  assert.equal(provider.mock.callCount(), 5)
+  now += 890000
+  reply = success([])
+  assert.equal((await post('Восстановление')).status, 200)
   process.env.VERCEL = '1'
   assert.equal((await post('Привет')).status, 503)
-  assert.equal(provider.mock.callCount(), 4)
+  assert.equal(provider.mock.callCount(), 6)
 })
 
 test('client validation, loading, retry and empty list', async () => {
@@ -187,6 +199,13 @@ test('Email verification, password reset, private history, deletion and logout',
   assert.deepEqual(await duplicate.json(), { ...updated, cached: true })
   assert.deepEqual((await (await list(alice)).json())[0], updated)
   assert.equal((await request(base + '?history', { method: 'DELETE', headers: { cookie: alice } })).status, 403)
+  const remove = (cookie, revision) => request(base + '?history&revision=' + revision, {
+    method: 'DELETE', headers: { ...headers, cookie }
+  })
+  assert.equal((await remove(bob, updated.revision)).status, 409)
+  assert.equal((await remove(alice, saved.revision)).status, 409)
+  assert.equal((await remove(alice, updated.revision)).status, 200)
+  assert.equal((await (await list(alice)).json()).length, 19)
   await request(base + '?history', { method: 'DELETE', headers })
   assert.deepEqual(await (await list(alice)).json(), [])
   await request(base + '?logout', { method: 'POST', headers })

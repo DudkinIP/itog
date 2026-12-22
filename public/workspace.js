@@ -151,8 +151,9 @@ async function loadMeeting(file) {
     error.textContent = 'Выберите TXT или DOCX до 5 МБ.'
     return
   }
-  if (input.value && !confirm('Заменить текущий текст содержимым файла?')) return
+  if (input.value && !await ask('Заменить текущий текст содержимым файла?')) return
   setBusy(true)
+  $('#upload').textContent = 'Читаем…'
   try {
     const text = /\.txt$/i.test(file.name) ? await file.text() : await wordText(file)
     if (!text.trim()) error.textContent = 'Файл не содержит текста.'
@@ -160,7 +161,10 @@ async function loadMeeting(file) {
     else replace(text)
   } catch {
     error.textContent = 'Не удалось прочитать файл. Попробуйте сохранить текст в TXT (UTF-8).'
-  } finally { setBusy(false) }
+  } finally {
+    $('#upload').textContent = '↑ TXT / DOCX'
+    setBusy(false)
+  }
 }
 
 $('#upload').onclick = () => $('#file').click()
@@ -180,4 +184,15 @@ dropZone.ondrop = event => {
   event.preventDefault()
   dropZone.classList.remove('drag')
   loadMeeting(event.dataTransfer.files[0])
+}
+
+function ask(message, action = 'Продолжить') {
+  const dialog = $('#question')
+  dialog.returnValue = 'cancel'
+  $('#questionText').textContent = message
+  $('#accept').textContent = action
+  return new Promise(resolve => {
+    dialog.onclose = () => resolve(dialog.returnValue === 'yes')
+    dialog.showModal()
+  })
 }

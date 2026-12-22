@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { deflateRawSync } from 'node:zlib'
-import { parseResult } from './api/summary.js'
+import { parseResult } from './openai.js'
 
 function page() {
   const elements = new Map()

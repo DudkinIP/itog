@@ -67,7 +67,7 @@ credentials.onsubmit = async event => {
   }
 }
 $('#logout').onclick = async () => {
-  if (input.value && !confirm('При выходе текущий текст исчезнет. Выйти?')) return
+  if (input.value && !await ask('При выходе текущий текст исчезнет. Выйти?')) return
   try {
     await api('?logout', 'POST')
     replace('')
@@ -99,29 +99,68 @@ function entry(data) {
     render(data)
     notice.textContent = 'Открыто из истории. Текст в поле ввода оставлен без изменений.'
   }
-  details.append(title, text, open, copy)
+  const remove = document.createElement('button')
+  remove.textContent = 'Удалить'
+  remove.className = 'remove'
+  remove.onclick = async () => {
+    if (!await ask('Удалить встречу «' + data.title + '» из истории?', 'Удалить')) return
+    remove.disabled = true
+    try {
+      await api('?history&revision=' + encodeURIComponent(data.revision), 'DELETE')
+      reports = reports.filter(item => item.revision !== data.revision)
+      if (current?.revision === data.revision) update()
+      filterHistory()
+      $('#archiveStatus').textContent = 'Встреча удалена.'
+    } catch (error) {
+      $('#archiveStatus').textContent = error.message
+      remove.disabled = false
+    }
+  }
+  details.append(title, text, open, copy, remove)
   return details
 }
 
+let reports = []
+function matchesMeeting(data, term) {
+  const values = [data.title, ...data.summary, ...data.tasks.flatMap(t => [t.action, t.owner, t.deadline, t.quote])]
+  return values.some(value => value?.toLowerCase().includes(term))
+}
+function filterHistory() {
+  const term = $('#search').value.trim().toLowerCase()
+  const matches = reports.filter(data => matchesMeeting(data, term))
+  $('#entries').replaceChildren(...matches.map(entry))
+  $('#erase').hidden = !reports.length
+  $('#archiveStatus').textContent = !reports.length ? 'Пока нет сохранённых встреч.' :
+    matches.length ? 'Найдено встреч — ' + matches.length : 'Совпадений нет. Измените запрос.'
+}
+$('#search').oninput = filterHistory
 $('#history').onclick = async () => {
+  $('#search').value = ''
+  $('#search').disabled = true
+  $('#archiveStatus').textContent = ''
   $('#entries').textContent = 'Загружаем…'
   $('#erase').hidden = true
   archive.showModal()
   try {
-    const reports = await api('?history')
+    const rows = await api('?history')
     if (!archive.open) return
-    $('#entries').replaceChildren(...reports.map(entry))
-    $('#erase').hidden = !reports.length
-    if (!reports.length) $('#entries').textContent = 'Пока нет сохранённых встреч.'
+    reports = rows
+    $('#search').disabled = false
+    filterHistory()
   } catch (error) { $('#entries').textContent = error.message }
 }
 $('#dismiss').onclick = () => archive.close()
-archive.onclose = () => $('#entries').replaceChildren()
+archive.onclose = () => {
+  reports = []
+  $('#entries').replaceChildren()
+}
 $('#erase').onclick = async () => {
-  if (!confirm('Удалить все сохранённые итоги без возможности восстановления?')) return
+  if (!await ask('Удалить все встречи, включая скрытые фильтром? Восстановить их будет нельзя.', 'Удалить всё')) return
   try {
     await api('?history', 'DELETE')
-    $('#entries').textContent = 'История очищена.'
+    reports = []
+    filterHistory()
+    $('#archiveStatus').textContent = 'История очищена.'
     $('#erase').hidden = true
     if (current?.saved) update()
     notice.textContent = ''

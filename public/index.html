@@ -2,6 +2,7 @@
 <html lang="ru">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
 <title>Итог — резюме встречи</title>
 <link rel="stylesheet" href="/style.css">
 <script defer src="/app.js"></script>
@@ -21,6 +22,7 @@
 <div class="small"><button type="button" id="upload">↑ TXT / DOCX</button><output id="count"></output><button type="button" id="clear" hidden>Очистить</button></div>
 <aside role="alert" id="error"></aside>
 <button id="submit">Подвести итоги →</button>
+<aside id="cooldown" hidden></aside>
 <aside id="quota" role="status">Проверяем лимит…</aside>
 </form>
 <section aria-label="Итоги" aria-live="polite">
@@ -67,6 +69,9 @@
 <button id="dismiss">← Назад</button>
 <h2>История встреч</h2>
 <p id="owner"></p>
+<label for="search">Поиск по истории</label>
+<input id="search" type="search" placeholder="Название, решение, задача или имя">
+<aside id="archiveStatus" role="status"></aside>
 <div id="entries"></div>
 <button id="erase" hidden>Очистить историю</button>
 </dialog>
@@ -95,6 +100,13 @@
 <aside id="editError" role="alert"></aside>
 <button id="saveEdit">Сохранить</button>
 <button type="button" id="cancelEdit">Отмена</button>
+</form>
+</dialog>
+<dialog id="question" aria-labelledby="questionText">
+<form method="dialog">
+<h2 id="questionText"></h2>
+<button value="cancel" autofocus>Отмена</button>
+<button value="yes" id="accept">Продолжить</button>
 </form>
 </dialog>
 </html>

@@ -123,6 +123,8 @@ $('form').onsubmit = async event => {
     })
     const data = await response.json()
     if (!response.ok) {
+      const retry = Number(response.headers.get('Retry-After'))
+      if (retry > 0 && retry <= 900) countdown(retry * 1000)
       message = data.error || message
       throw Error()
     }
@@ -165,6 +167,23 @@ function setBusy(busy) {
   for (const button of [submit, $('#upload'), $('#clear'), $('#history'), $('#login'), $('#logout')]) button.disabled = busy
 }
 
+let countdownTimer
+let blockedUntil = 0
+function countdown(delay) {
+  blockedUntil = Math.max(blockedUntil, Date.now() + delay)
+  clearTimeout(countdownTimer)
+  function tick() {
+    const seconds = Math.ceil((blockedUntil - Date.now()) / 1000)
+    const hint = $('#cooldown')
+    hint.hidden = seconds <= 0
+    if (hint.hidden) return
+    hint.textContent = 'Новый запрос через ' + (seconds >= 60
+      ? Math.floor(seconds / 60) + ' мин ' + seconds % 60 : seconds) + ' сек.'
+    countdownTimer = setTimeout(tick, 1000)
+  }
+  tick()
+}
+
 let quotaTimer
 let quotaRequest = 0
 async function refreshQuota() {
@@ -174,8 +193,9 @@ async function refreshQuota() {
   try {
     const response = await fetch('/api/summary', { cache: 'no-store', signal: AbortSignal.timeout(6000) })
     if (!response.ok) throw Error()
-    const { remaining, limit, nextAt } = await response.json()
+    const { remaining, limit, nextAt, cooldownMs } = await response.json()
     if (request !== quotaRequest) return
+    if (cooldownMs && remaining) countdown(cooldownMs)
     output.classList.toggle('exhausted', remaining === 0)
     output.textContent = 'Осталось расшифровок за 24 часа — ' + remaining + ' из ' + limit
     if (nextAt) {

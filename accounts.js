@@ -1,4 +1,4 @@
-import { localStore } from './database.js'
+import { store } from './storage.js'
 import { randomBytes, createHash, scrypt, randomInt, timingSafeEqual } from 'node:crypto'
 
 import { promisify } from 'node:util'
@@ -6,35 +6,6 @@ const derive = promisify(scrypt)
 const random = () => randomBytes(32).toString('base64url')
 const digest = value => createHash('sha256').update(value).digest('base64url')
 const ttl = 7 * 86400
-
-async function store(op, key, value, seconds = ttl) {
-  const { VERCEL, UPSTASH_REDIS_REST_URL: url, UPSTASH_REDIS_REST_TOKEN: token } = process.env
-  if (VERCEL || url || token) {
-    if (!url || !token) throw Error('Redis not configured')
-    const commands = {
-      edit: ['EVAL', "if redis.call('LINDEX',KEYS[1],ARGV[1])==ARGV[2] then redis.call('LSET',KEYS[1],ARGV[1],ARGV[3]); return 1 end; return 0",
-        1, key, value?.index, value?.before, value?.next],
-      set: ['SET', key, value, 'EX', seconds],
-      put: ['SET', key, value],
-      take: ['EVAL', "if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) end; return 0", 1, key, value],
-      count: ['EVAL', "local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],ARGV[1]) end; return n", 1, key, seconds],
-      get: ['GET', key],
-      del: ['DEL', key],
-      list: ['LRANGE', key, 0, 19],
-      add: ['EVAL', "redis.call('LPUSH',KEYS[1],ARGV[1]); return redis.call('LTRIM',KEYS[1],0,19)", 1, key, value]
-    }
-    const response = await fetch(url, {
-      method: 'POST', signal: AbortSignal.timeout(4000),
-      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-      body: JSON.stringify(commands[op])
-    })
-    const data = await response.json()
-    if (!response.ok || data.error || !('result' in data)) throw Error('Storage unavailable')
-    return data.result
-  }
-
-  return localStore(op, key, value, seconds)
-}
 
 function cookie(req, name) {
   return req.headers.cookie?.split(/;\s*/).find(pair => pair.startsWith(name + '='))?.slice(name.length + 1)
@@ -150,7 +121,14 @@ export async function handleAccount(req, res) {
     if (req.method === 'DELETE' && query.has('history')) {
       const user = await account(req)
       if (!user) return fail(401, 'Войдите снова.')
-      await store('del', user.key)
+      if (query.has('revision')) {
+        const revision = query.get('revision')
+        const raw = (await store('list', user.key)).find(row => digest(row) === revision)
+        if (!raw || !await store('remove', user.key, raw))
+          return fail(409, 'Запись изменилась или уже удалена. Откройте историю заново.')
+      } else {
+        await store('del', user.key)
+      }
       return send(200, {})
     }
     if (req.method !== 'POST') return fail(405, 'Используйте POST.')

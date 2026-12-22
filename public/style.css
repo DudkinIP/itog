@@ -136,6 +136,16 @@ h3{break-after:avoid}
 }
 #entries button{display:inline-block}
 @media(max-width:420px){.small{flex-wrap:wrap;height:auto;margin-top:8px;gap:6px}.small button{font-size:12px}}
+#search{display:block;width:100%;margin:8px 0;padding:12px;border:1px solid #9487a6;border-radius:10px;font:inherit}
+#archiveStatus,#cooldown{font-size:14px;margin:12px 0}
+#accept{padding:10px 18px;background:#ffdc41;color:#211b29;border:2px solid;border-radius:10px;margin:20px 0 0 20px}
+.remove{color:#982333}
+.dark .remove{color:#ffb5be}
+#cooldown{text-align:center}
+@media(prefers-reduced-motion:no-preference){
+dialog[open],section.ready article{animation:appear .18s ease-out}
+@keyframes appear{from{opacity:0;transform:translateY(6px)}}
+}
 
 
 

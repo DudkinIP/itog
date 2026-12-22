@@ -1,0 +1,23 @@
+name: Test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm test
+      - run: npm install --prefix checks --no-save --no-package-lock playwright@1.56.1
+      - run: checks/node_modules/.bin/playwright install --with-deps chromium
+      - run: node checks/browser.mjs
+      - run: docker build -t itog:test .
+      - name: Check HTTP in container
+        run: |
+          docker run -d --name itog -p 127.0.0.1:3000:3000 itog:test
+          curl --retry 8 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:3000/api/health
+          curl -fsS http://127.0.0.1:3000/api/summary
+          curl -fsS http://127.0.0.1:3000/ | grep -q 'Итоги'

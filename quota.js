@@ -51,6 +51,7 @@ export async function quotaStatus() {
   const times = await accessQuota(now, true)
   if (!Array.isArray(times) || !times.every(t => Number.isSafeInteger(Number(t)))) throw Error('Invalid quota')
   return { limit, remaining: Math.max(0, limit - times.length),
+    cooldownMs: times.length ? Math.max(0, Number(times.at(-1)) + pause - now) : 0,
     nextAt: times.length ? Number(times[0]) + day : null }
 }
 

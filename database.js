@@ -56,6 +56,11 @@ function executeOperation(db, op, key, value, expires) {
     const serialize = row => JSON.stringify({ ...JSON.parse(row.meta), date: row.created_at,
       summary: JSON.parse(row.summary), tasks: JSON.parse(row.tasks) })
     if (op === 'list') return rows().map(serialize)
+    if (op === 'remove') {
+      const row = rows().find(record => serialize(record) === value)
+      if (!row) return 0
+      return db.prepare('DELETE FROM meetings WHERE user_id=? AND id=?').run(id, row.id).changes
+    }
     const { date, summary, tasks, ...meta } = JSON.parse(op === 'edit' ? value.next : value)
     const fields = [JSON.stringify(summary), JSON.stringify(tasks), JSON.stringify(meta)]
     if (op === 'edit') {
@@ -70,6 +75,7 @@ function executeOperation(db, op, key, value, expires) {
       (SELECT id FROM meetings WHERE user_id=? ORDER BY id DESC LIMIT 20)`).run(id, id)
     return
   }
+  if (op === 'get') return db.prepare('SELECT value FROM temporary WHERE key=?').get(key)?.value
   if (op === 'take') return db.prepare('DELETE FROM temporary WHERE key=? AND value=?').run(key, value).changes
   if (op === 'count') {
     const row = db.prepare(`INSERT INTO temporary VALUES (?, '1', ?) ON CONFLICT(key)
