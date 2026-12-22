@@ -77,12 +77,32 @@ async function body(req, max = 2048) {
 async function sendCode(email, code) {
   const response = await fetch('https://api.resend.com/emails', {
     method: 'POST', signal: AbortSignal.timeout(8000),
-    headers: { Authorization: 'Bearer ' + process.env.RESEND_API_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: process.env.MAIL_FROM, to: [email], subject: 'Итог — подтверждение почты',
+    headers: { Authorization: 'Bearer ' + process.env.RESEND_API_KEY.trim(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: process.env.MAIL_FROM.trim(), to: [email], subject: 'Итог — подтверждение почты',
       text: 'Код для создания аккаунта или смены пароля — ' + code +
         '. Действует 10 минут. Никому не передавайте код. Если вы его не запрашивали, проигнорируйте письмо.' })
   })
-  if (!response.ok) throw Error('Mail unavailable')
+  if (response.ok) return null
+  const data = await response.json().catch(() => null)
+  const reason = String(data?.message || '')
+  let codeName = 'unavailable'
+  let message = 'Почтовый сервис недоступен. Повторите через минуту.'
+  if (/only send testing emails|own email address/i.test(reason)) {
+    codeName = 'test_sender'
+    message = 'Включён тестовый режим почты. Получить код может только владелец аккаунта Resend.'
+  } else if (/domain.*verif|from.*address/i.test(reason)) {
+    codeName = 'sender_domain'
+    message = 'Адрес отправителя не настроен. Владельцу сервиса нужно проверить домен в Resend.'
+  } else if ([401, 403].includes(response.status)) {
+    codeName = 'access_denied'
+    message = 'Отправка писем недоступна. Владельцу сервиса нужно проверить доступ к Resend.'
+  } else if (response.status === 429) {
+    codeName = 'rate_limit'
+    message = 'Почтовый сервис временно ограничил отправку. Попробуйте позже.'
+  }
+  // Provider messages may contain the account owner's email address.
+  console.warn('resend', codeName, response.status)
+  return message
 }
 
 export async function handleAccount(req, res) {
@@ -145,14 +165,24 @@ export async function handleAccount(req, res) {
       return fail(400, 'Проверьте адрес почты.')
     const id = digest(email)
     if (query.has('code')) {
-      if (!process.env.RESEND_API_KEY || !process.env.MAIL_FROM)
+      if (!process.env.RESEND_API_KEY?.trim() || !process.env.MAIL_FROM?.trim())
         return fail(503, 'Отправка писем ещё не настроена. Пока доступен гостевой режим.')
       if (await store('count', 'mail:' + id, null, 60) > 1)
         return fail(429, 'Повторный код можно запросить через минуту.')
       if (await store('count', 'mail:total', null, 3600) > 20) return limited()
       const code = String(randomInt(10000000, 100000000))
-      await store('set', 'challenge:' + id, digest(id + code), 600)
-      await sendCode(email, code)
+      try {
+        const error = await sendCode(email, code)
+        if (error) return fail(503, error)
+      } catch (error) {
+        console.warn('resend', error.name === 'TimeoutError' ? 'timeout' : 'connection_failed')
+        return fail(503, 'Нет ответа от почтового сервиса. Попробуйте через минуту.')
+      }
+      try {
+        await store('set', 'challenge:' + id, digest(id + code), 600)
+      } catch {
+        return fail(503, 'Письмо отправлено, но код не сохранён. Запросите новый через минуту.')
+      }
       return send(200, {})
     }
     const { password, code } = data
@@ -179,6 +209,6 @@ export async function handleAccount(req, res) {
     setCookie(sid, ttl)
     send(200, { name: email })
   } catch {
-    fail(503, query.has('code') ? 'Не удалось отправить письмо. Повторите через минуту.' : 'Сервис временно недоступен.')
+    fail(503, query.has('code') ? 'Не удалось проверить лимит отправки. Письмо не отправлено.' : 'Сервис временно недоступен.')
   }
 }

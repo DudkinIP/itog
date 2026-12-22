@@ -153,6 +153,9 @@ test('Email verification, password reset, private history, deletion and logout',
   t.mock.method(Date, 'now', () => now)
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     assert.equal(url, 'https://api.resend.com/emails')
+    if (JSON.parse(options.body).to[0] === 'blocked@example.com') {
+      return Response.json({ message: 'You can only send testing emails to your own email address (private@example.com).' }, { status: 403 })
+    }
     code = JSON.parse(options.body).text.match(/[0-9]{8}/)[0]
     return Response.json({ id: 'test' })
   })
@@ -168,6 +171,11 @@ test('Email verification, password reset, private history, deletion and logout',
     assert.equal((await post('confirm', email, password, code)).status, 400)
     return result.headers.get('set-cookie').split(';')[0]
   }
+  const denied = await post('code', 'blocked@example.com')
+  assert.equal(denied.status, 503)
+  const denial = await denied.json()
+  assert.match(denial.error, /тестовый режим/)
+  assert.doesNotMatch(denial.error, /private@example/)
   const email = 'alice@example.com'
   const first = await register(email, 'test-password-1')
   const bob = await register('bob@example.com', 'test-password-2')
