@@ -9,13 +9,29 @@ const page = `<!doctype html>
 <title>Админка · Итог</title><link rel="stylesheet" href="/style.css">
 <script defer src="/admin.js"></script></head>
 <body><main id="panel">
-<a href="/">← К встречам</a>
-<h1>Бюджет и квоты</h1>
-<p>Расходы на OpenAI по запросам «Итога». Месяц начинается в 00:00 UTC первого числа.</p>
+<div class="panelHead"><a href="/">← К встречам</a><a href="#controls">Управление</a><a href="#logConfig">Журнал событий</a></div>
+<div class="panelHead"><h1>Аналитика <span>Итога</span></h1>
+<button id="refresh">Обновить</button></div>
+<div id="analytics" hidden>
+<div class="panelHead">
+<label>Период <select id="period"><option value="31">С начала месяца</option><option value="7">До 7 дней</option><option value="1">Сегодня</option></select></label>
+<small id="range"></small><button id="csv">Скачать CSV ↓</button></div>
+<div id="kpi"></div>
+<div class="charts">
+<div class="graph"><div class="panelHead"><h2>По дням</h2>
+<select id="measure" aria-label="Показатель графика"><option value="requests">Запросы</option><option value="success">Готовые итоги</option><option value="cost">Расходы, USD</option><option value="tokens">Токены</option></select></div>
+<div id="bars"></div><small id="barLabel" role="status"></small></div>
+<div class="graph"><h2>Кто отправлял запросы</h2><div id="ring"></div><div id="segments"></div></div>
+</div>
+<details id="breakdown"><summary>Данные по дням</summary>
+<div><table><thead><tr><th>Дата UTC</th><th>Запросы</th><th>Готово</th><th>Ошибки</th><th>Гости</th><th>Аккаунты</th><th>Токены</th><th>Расход $</th><th>Резерв $</th></tr></thead><tbody id="byDay"></tbody></table></div></details>
+<small>Только обращения к модели с резервом. Повторы из истории и отказы до резерва исключены. Период ограничен текущим месяцем UTC.</small>
+</div>
+<h2 id="controls">Бюджет и квоты</h2>
+<p>Расходы OpenAI по расчётам приложения. Показатели ниже используют собственные периоды.</p>
 <div id="metrics"></div>
 <p id="state" role="status">Загружаем статистику…</p>
 <button id="toggle" disabled>Управление генерацией</button>
-<button id="refresh">Обновить</button>
 <h2>Гостевой доступ</h2>
 <p id="guestState" role="status"></p>
 <button id="guests" disabled>Управление гостевым доступом</button>

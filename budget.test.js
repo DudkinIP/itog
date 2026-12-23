@@ -40,6 +40,29 @@ test('admin grants stack, expire independently and preserve the spending cap', a
   assert.equal((await dashboard()).limit, 0)
 })
 
+test('daily analytics separates guests, accounts, missing usage and UTC month rollover', async t => {
+  const advance = isolated(t)
+  const first = await reserveQuota('user:private-id', 2000000, limits())
+  await settle(first.id, { prompt_tokens: 300, completion_tokens: 50 }, true)
+  advance(86400000)
+  const second = await reserveQuota('guest:private-ip', 1000000, limits())
+  await settle(second.id, undefined, false)
+  const stats = await dashboard()
+  assert.equal(stats.series.length, 26)
+  assert.equal(stats.series[0].requests, 0)
+  assert.deepEqual(stats.series[24], { date: '2026-12-25', requests: 1, success: 1, failed: 0, accounts: 1,
+    guests: 0, tokens: 350, cost: stats.monthly.cost, reserved: 0 })
+  assert.equal(stats.series[25].guests, 1)
+  assert.equal(stats.series[25].failed, 1)
+  assert.equal(stats.series[25].reserved, 0.001)
+  assert.doesNotMatch(JSON.stringify(stats), /private-/)
+  advance(6 * 86400000)
+  const next = await dashboard()
+  assert.equal(next.series.length, 1)
+  assert.equal(next.series[0].date, '2027-01-01')
+  assert.equal(next.series[0].requests, 0)
+})
+
 test('personal limits, IP trust and shared cap', async t => {
   const advance = isolated(t, { GLOBAL_DAILY_LIMIT: '8' })
   const req = { socket: { remoteAddress: '127.0.0.1' }, headers: { 'x-vercel-forwarded-for': '10.0.0.1' } }

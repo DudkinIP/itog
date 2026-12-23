@@ -32,6 +32,93 @@ function spending(label, stats) {
   return box
 }
 
+const analytics = document.querySelector('#analytics')
+const period = document.querySelector('#period')
+const measure = document.querySelector('#measure')
+const columns = ['date', 'requests', 'success', 'failed', 'guests', 'accounts', 'tokens', 'cost', 'reserved']
+const count = n => n.toLocaleString('ru-RU')
+let series = []
+const selectedDays = () => series.slice(-Number(period.value))
+
+function renderAnalytics() {
+  const rows = selectedDays()
+  analytics.hidden = !rows.length
+  if (!rows.length) return
+  const sum = key => rows.reduce((n, row) => n + row[key], 0)
+  const day = row => row.date.slice(5).split('-').reverse().join('.')
+  const range = day(rows[0]) + (rows.length === 1 ? '' : ' — ' + day(rows.at(-1)))
+  document.querySelector('#range').textContent = range + ' · UTC'
+  const total = sum('requests')
+  const done = sum('success')
+  const failed = sum('failed')
+  document.querySelector('#kpi').replaceChildren(
+    card('Запросы', count(total), 'Без результата ' + (total - done - failed)),
+    card('Готовые итоги', count(done), 'Ошибки ' + failed),
+    card('Расходы', usd(sum('cost')), 'Резерв ' + usd(sum('reserved'))),
+    card('Токены', count(sum('tokens')), 'По данным модели')
+  )
+  const metric = measure.value
+  const max = Math.max(...rows.map(r => r[metric]))
+  const label = document.querySelector('#barLabel')
+  const bars = document.querySelector('#bars')
+  const value = n => metric === 'cost' ? usd(n) : count(n)
+  const peak = rows.find(row => row[metric] === max)
+  label.textContent = max ? 'Максимум ' + value(max) + ' за ' + day(peak) : 'За период — ' + value(0)
+  bars.replaceChildren(...rows.map((row, i) => {
+    const column = document.createElement('button')
+    const bar = document.createElement('span')
+    const axis = document.createElement('small')
+    const description = day(row) + ' · ' + measure.selectedOptions[0].textContent + ' — ' + value(row[metric])
+    column.title = description
+    column.setAttribute('aria-label', description)
+    column.onfocus = column.onmouseenter = column.onclick = () => { label.textContent = description }
+    bar.style.height = (max ? row[metric] / max * 100 : 0) + '%'
+    if (!row[metric]) bar.hidden = true
+    if (row[metric] && row[metric] === max) bar.className = 'peak'
+    if (i % Math.ceil(rows.length / 8) === 0) axis.textContent = row.date.slice(-2)
+    column.append(bar, axis)
+    return column
+  }))
+  const account = sum('accounts')
+  const guest = sum('guests')
+  const ring = document.querySelector('#ring')
+  const percent = n => total ? n / total * 100 : 0
+  ring.style.background = 'conic-gradient(#7650ce ' + percent(account) + '%, #ffad65 0 ' +
+    percent(account + guest) + '%, #e8e4ed 0)'
+  const center = document.createElement('b')
+  center.textContent = total ? Math.round(percent(account)) + '%' : '—'
+  ring.replaceChildren(center)
+  const parts = [['Аккаунты', account], ['Гости', guest]]
+  if (account + guest < total) parts.push(['Нет данных', total - account - guest])
+  document.querySelector('#segments').replaceChildren(...parts.map(([name, n]) => {
+    const line = document.createElement('div')
+    line.textContent = name + ' · ' + count(n) + ' (' + Math.round(percent(n)) + '%)'
+    return line
+  }))
+  document.querySelector('#byDay').replaceChildren(...rows.slice().reverse().map(row => {
+    const line = document.createElement('tr')
+    for (const key of columns) {
+      const cell = document.createElement('td')
+      cell.textContent = ['cost', 'reserved'].includes(key) ? row[key].toFixed(6) : row[key]
+      line.append(cell)
+    }
+    return line
+  }))
+}
+
+period.onchange = measure.onchange = renderAnalytics
+document.querySelector('#csv').onclick = () => {
+  const rows = selectedDays()
+  if (!rows.length) return
+  const data = [columns.join(','), ...rows.map(row => columns.map(key => row[key]).join(','))]
+  const url = URL.createObjectURL(new Blob([data.join('\r\n')], { type: 'text/csv;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'itog-' + rows[0].date + '-' + rows.at(-1).date + '.csv'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
 async function load(mode) {
   guests.disabled = toggle.disabled = refresh.disabled = addQuota.disabled = true
   try {
@@ -40,6 +127,8 @@ async function load(mode) {
     })
     const data = await response.json()
     if (!response.ok) throw Error(data.error || 'Доступ закрыт.')
+    series = data.series || []
+    renderAnalytics()
     metrics.replaceChildren(
       spending('За 24 часа', data.daily), spending('За месяц', data.monthly),
       card('Запросы', data.daily.requests + ' из ' + data.limit, 'За последние 24 часа'),
@@ -59,6 +148,8 @@ async function load(mode) {
     toggle.textContent = enabled ? 'Отключить генерацию' : 'Включить генерацию'
     toggle.disabled = addQuota.disabled = false
   } catch (error) {
+    series = []
+    analytics.hidden = true
     metrics.replaceChildren()
     guestState.textContent = ''
     state.textContent = error.message

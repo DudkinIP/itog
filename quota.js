@@ -144,6 +144,25 @@ export function settle(id, usage, success) {
   })
 }
 
+function dailySeries(entries, now) {
+  const today = new Date(now)
+  const rows = Array.from({ length: today.getUTCDate() }, (_, index) => ({
+    date: new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), index + 1)).toISOString().slice(0, 10),
+    requests: 0, success: 0, failed: 0, guests: 0, accounts: 0, tokens: 0, cost: 0, reserved: 0
+  }))
+  for (const entry of entries) {
+    const row = rows[new Date(entry.at).getUTCDate() - 1]
+    row.requests++
+    if (entry.success === true) row.success++
+    if (entry.success === false) row.failed++
+    if (entry.who?.startsWith('guest:')) row.guests++
+    if (entry.who?.startsWith('user:')) row.accounts++
+    row.tokens += entry.tokens || 0
+    row[entry.reserved ? 'reserved' : 'cost'] += entry.amount
+  }
+  return rows.map(row => ({ ...row, cost: row.cost / dollar, reserved: row.reserved / dollar }))
+}
+
 export function dashboard(enabled, guests) {
   return ledger(state => {
     if (typeof enabled === 'boolean') state.enabled = enabled
@@ -159,6 +178,7 @@ export function dashboard(enabled, guests) {
     }
     return {
       enabled: state.enabled, guests: state.guests !== false,
+      series: dailySeries(monthly, now),
       daily: stats(daily, config.daily), monthly: stats(monthly, config.monthly),
       pending: requests.filter(r => !r.decision).length,
       bonuses: new Set([...requests.filter(r => r.decision === 'yes' && !r.used), ...state.grants]
