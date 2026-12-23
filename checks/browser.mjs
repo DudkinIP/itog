@@ -69,6 +69,30 @@ try {
     })
     await page.goto(origin)
     assert.equal(await page.isVisible('#moreChars'), false)
+    let fileDialogs = 0
+    page.on('filechooser', () => fileDialogs++)
+    const dropTxt = async (target, text) => {
+      const dataTransfer = await page.evaluateHandle(content => {
+        const drag = new DataTransfer()
+        drag.items.add(new File([content], 'встреча.txt', { type: 'text/plain' }))
+        return drag
+      }, text)
+      await page.dispatchEvent(target, 'dragover', { dataTransfer })
+      assert.equal(await page.isVisible('#dropHint'), true)
+      await page.dispatchEvent(target, 'drop', { dataTransfer })
+      await dataTransfer.dispose()
+      assert.equal(await page.isVisible('#dropHint'), false)
+    }
+    await dropTxt('#text', 'Первая встреча')
+    await page.waitForFunction(() => document.querySelector('#text').value === 'Первая встреча')
+    await dropTxt('h1', 'Вторая встреча')
+    await page.click('#question button[value=cancel]')
+    assert.equal(await page.inputValue('#text'), 'Первая встреча')
+    await dropTxt('h1', 'Вторая встреча')
+    await page.click('#accept')
+    await page.waitForFunction(() => document.querySelector('#text').value === 'Вторая встреча')
+    assert.equal(fileDialogs, 0)
+    assert.equal(attempts, 0)
     await page.fill('#text', '   ')
     await page.click('#submit')
     await page.getByText('Введите текст встречи', { exact: false }).waitFor()

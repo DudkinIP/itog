@@ -35,6 +35,27 @@ function page() {
   return { get, context, calls: () => requests }
 }
 
+test('dropping a TXT reads it locally, preserves drafts on invalid drops and ignores non-file drags', async () => {
+  const { get, context, calls } = page()
+  const doc = context.document
+  let prevented = 0
+  const file = new File(['Первая строка\nВторая строка'], 'встреча.TXT')
+  const drag = { dataTransfer: { types: ['Files'], files: [file] }, preventDefault() { prevented++ } }
+  doc.ondragover(drag)
+  assert.equal(get('#dropHint').hidden, false)
+  await doc.ondrop(drag)
+  assert.equal(get('#dropHint').hidden, true)
+  assert.equal(get('#text').value, 'Первая строка\nВторая строка')
+  drag.dataTransfer.files = [file, file]
+  await doc.ondrop(drag)
+  assert.match(get('#error').textContent, /один файл/)
+  drag.dataTransfer.files = []
+  await doc.ondrop(drag)
+  assert.equal(prevented, 3)
+  assert.equal(get('#text').value, 'Первая строка\nВторая строка')
+  assert.equal(calls(), 0)
+})
+
 test('guest loads TXT, checks a task, edits report and reuses it without calling AI', async () => {
   const { get, context, calls } = page()
   get('#history').hidden = true

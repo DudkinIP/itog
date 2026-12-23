@@ -172,18 +172,30 @@ $('#file').onchange = event => {
   loadMeeting(event.target.files[0])
   event.target.value = ''
 }
-const dropZone = $('main form')
-dropZone.ondragover = event => {
-  if (!event.dataTransfer.types.includes('Files')) return
+const dropHint = $('#dropHint')
+const canDrop = () => !submit.disabled && !$('dialog[open]')?.open
+function showDropHint(event) {
+  if (!event.dataTransfer?.types.includes('Files')) return
   event.preventDefault()
-  dropZone.classList.add('drag')
+  dropHint.hidden = !canDrop()
+  event.dataTransfer.dropEffect = dropHint.hidden ? 'none' : 'copy'
 }
-dropZone.ondragleave = () => dropZone.classList.remove('drag')
-dropZone.ondrop = event => {
-  if (!event.dataTransfer.files.length) return
+document.ondragenter = document.ondragover = showDropHint
+document.ondragleave = event => {
+  if (!event.relatedTarget) dropHint.hidden = true
+}
+document.ondragend = () => { dropHint.hidden = true }
+document.ondrop = event => {
+  dropHint.hidden = true
+  const files = event.dataTransfer?.files
+  if (!files?.length) return
   event.preventDefault()
-  dropZone.classList.remove('drag')
-  loadMeeting(event.dataTransfer.files[0])
+  if (!canDrop()) return
+  if (files.length !== 1) {
+    $('#error').textContent = 'Перетащите один файл за раз.'
+    return
+  }
+  return loadMeeting(files[0])
 }
 
 function ask(message, action = 'Продолжить') {

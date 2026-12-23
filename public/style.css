@@ -98,7 +98,9 @@ nav strong{margin-right:auto}
 #extendedInput{background:#e2d7ff;color:#211b29;padding:10px;border-radius:10px}
 #botLink{color:inherit;margin:0 8px;font-weight:600}
 #requestQuota small{display:block;font-size:13px}
-main form.drag{outline:4px dashed #8756eb;outline-offset:-10px}
+#dropHint:not([hidden]){position:fixed;inset:0;z-index:20;display:grid;place-items:center;pointer-events:none;background:#211b2999;padding:18px}
+#dropHint div{width:min(520px,100%);background:#fff9ec;color:#211b29;padding:clamp(24px,6vw,58px) 16px;text-align:center;border-radius:22px;outline:3px dashed #7046cc;outline-offset:-12px;box-shadow:6px 6px #211b29}
+#dropHint strong{display:block;font-size:clamp(21px,5vw,32px);margin-bottom:8px}
 #meetingTitle{font-size:26px;line-height:1.2}
 .tools{flex-wrap:wrap;margin:15px 0 24px}
 h3{margin:0;font-size:17px}
