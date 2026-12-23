@@ -147,7 +147,7 @@ async function wordText(file) {
 async function loadMeeting(file) {
   if (!file || submit.disabled) return
   const error = $('#error')
-  if (!/\.(docx|txt)$/i.test(file.name) || file.size > 5_000_000) {
+  if (!/\.(docx|txt)$/i.test(file.name) || file.size > 10_000_000) {
     error.textContent = 'Выберите TXT или DOCX до 5 МБ.'
     return
   }
