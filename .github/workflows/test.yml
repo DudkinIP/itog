@@ -19,6 +19,6 @@ jobs:
       - name: Check HTTP in container
         run: |
           docker run -d --name itog -p 127.0.0.1:3000:3000 itog:test
-          curl --retry 8 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:3000/api/health
+          curl --retry 8 --retry-all-errors --retry-delay 1 --max-time 5 -fsS http://127.0.0.1:3000/api/health
           curl -fsS http://127.0.0.1:3000/api/summary
           curl -fsS http://127.0.0.1:3000/ | grep -q 'Итоги'
