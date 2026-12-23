@@ -1,5 +1,5 @@
 import { account, saveReport, cachedReport } from '../accounts.js'
-import { identity, limits, reserveQuota, quotaStatus, settle } from '../quota.js'
+import { identity, limits, reserveQuota, quotaStatus, settle, maxExtendedInput } from '../quota.js'
 
 import { ProviderError, checkAvailability, prepareRequest, summarize } from '../openai.js'
 
@@ -51,10 +51,13 @@ export default async function handler(req, res) {
   if (!nonempty(text)) return send(400, { error: 'Введите текст встречи.' })
   let config, user
   try { config = limits() } catch { return send(503, { error: 'Проверьте настройки лимитов.' }) }
-  if (text.length > config.input) return send(413, { error: 'Сократите текст до ' + config.input + ' символов.' })
+  const length = text.length
+  if (length > maxExtendedInput) return send(413, { error: 'Максимум ' + maxExtendedInput + ' символов.' })
   text = text.trim()
   try {
     user = await account(req)
+    if (length > config.input && (!user || length > (await quotaStatus(identity(req, user))).maxInput))
+      return send(413, { error: 'Сократите текст до ' + config.input + ' символов.' })
     const cached = await cachedReport(user, text)
     if (cached) return send(200, cached)
   } catch {
@@ -67,11 +70,11 @@ export default async function handler(req, res) {
   try {
     await checkAvailability()
     request = prepareRequest(text, config)
-    reservation = await reserveQuota(identity(req, user), request.amount, config)
+    reservation = await reserveQuota(identity(req, user), request.amount, config, length)
     if (reservation.error) {
       const seconds = Math.ceil(reservation.wait / 1000)
       if (seconds > 0) res.setHeader('Retry-After', seconds)
-      return send(429, { error: reservation.error })
+      return send(reservation.status || 429, { error: reservation.error })
     }
   } catch (error) {
     if (error instanceof ProviderError) return providerError(error)

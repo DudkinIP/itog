@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { store } from './storage.js'
 import { ledger } from './ledger.js'
+import { limits, maxExtendedInput } from './quota.js'
 
 const day = 86400000
 
@@ -12,11 +13,11 @@ export function botName() {
     return name
 }
 
-export async function createTicket(user) {
+export async function createTicket(user, kind = 'quota') {
   const who = 'user:' + user.key.slice('history:'.length)
   if (await store('count', 'bot:links:' + who, null, 600) > 3) return
   const id = randomBytes(24).toString('base64url')
-  await store('set', 'bot:' + id, JSON.stringify({ who, email: user.name }), 600)
+  await store('set', 'bot:' + id, JSON.stringify({ who, email: user.name, kind }), 600)
   return id
 }
 
@@ -43,21 +44,25 @@ async function submit(id, chat) {
   const key = 'bot:' + id
   const raw = await store('get', key)
   if (!raw) return notify(chat, 'Ссылка недействительна. Получите новую на сайте.')
-  const { who, email } = JSON.parse(raw)
+  const { who, email, kind = 'quota' } = JSON.parse(raw)
+  const chars = kind === 'chars'
+  if (chars && (!limits().input || limits().input >= maxExtendedInput))
+    return notify(chat, 'Увеличение лимита символов сейчас недоступно.')
   const accepted = await ledger(state => {
     const now = Date.now()
     const list = requests(state, now)
-    if (list.length >= 100 || list.some(r => r.who === who || r.chat === chat)) return false
-    list.push({ id, who, chat, until: now + day })
+    if (list.length >= 100 || list.some(r => (r.kind || 'quota') === kind && (r.who === who || r.chat === chat))) return false
+    list.push({ id, who, chat, kind, until: now + day })
     return true
   })
   if (!accepted) return notify(chat, 'Лимит заявок исчерпан. Попробуйте через 24 часа.')
   try {
     await telegram('sendMessage', {
       chat_id: process.env.TELEGRAM_ADMIN_ID,
-      text: 'Заявка на дополнительные расшифровки\nПочта аккаунта: ' + email,
+      text: (chars ? 'Заявка на ' + maxExtendedInput + ' символов для следующего запроса' :
+        'Заявка на дополнительные расшифровки') + '\nПочта аккаунта: ' + email,
       reply_markup: { inline_keyboard: [[
-        { text: 'Одобрить +5 на 24 ч', callback_data: 'yes:' + id },
+        { text: chars ? 'Одобрить на 1 запрос' : 'Одобрить +5 на 24 ч', callback_data: 'yes:' + id },
         { text: 'Отказать', callback_data: 'no:' + id }
       ]] }
     })
@@ -77,15 +82,18 @@ async function decide(query) {
   const match = /^(yes|no):([\w-]{32})$/.exec(query.data)
   if (!match) return
   const [, decision, id] = match
-  const chat = await ledger(state => {
+  const resolved = await ledger(state => {
     const now = Date.now()
     const request = requests(state, now).find(r => r.id === id)
     if (!request || request.decision) return
     request.decision = decision
     if (decision === 'yes') request.until = now + day
-    return request.chat
+    return { chat: request.chat, kind: request.kind }
   })
-  const result = decision === 'yes' ? 'Одобрено. Личный лимит увеличен на 5 на ближайшие 24 часа. Общий лимит сохраняется.' : 'Заявка отклонена.'
+  const chat = resolved?.chat
+  const result = decision === 'no' ? 'Заявка отклонена.' : resolved?.kind === 'chars'
+    ? 'Одобрено до ' + maxExtendedInput + ' символов на одну следующую генерацию в течение 24 часов. Вернитесь на сайт.'
+    : 'Одобрено. Личный лимит увеличен на 5 на ближайшие 24 часа. Общий лимит сохраняется.'
   await Promise.all([
     telegram('answerCallbackQuery', { callback_query_id: query.id, text: chat ? result : 'Заявка закрыта или истекла.' }).catch(() => {}),
     chat && notify(chat, result),
@@ -100,5 +108,5 @@ export async function handleUpdate(update) {
   if (msg?.chat?.type !== 'private' || msg.chat.id !== msg.from?.id) return
   const match = /^\/start ([\w-]{32})$/.exec(msg.text)
   if (match) return submit(match[1], msg.chat.id)
-  if (msg.text === '/start') return notify(msg.chat.id, 'Откройте «Итог», войдите и нажмите «Запросить ещё расшифровки».')
+  if (msg.text === '/start') return notify(msg.chat.id, 'Войдите на сайт «Итог» и выберите под квотой дополнительные расшифровки или увеличение лимита символов.')
 }

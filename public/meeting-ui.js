@@ -196,10 +196,17 @@ async function refreshQuota() {
     const response = await fetch('/api/summary', { cache: 'no-store', signal: AbortSignal.timeout(6000) })
     if (!response.ok) throw Error()
     const { remaining, limit, nextAt, cooldownMs, maxInput: cap, personalRemaining, personalLimit,
-      personalNextAt, budgetFull, enabled } = await response.json()
+      personalNextAt, budgetFull, enabled, extendedUntil, canExtend } = await response.json()
     if (request !== quotaRequest) return
     if (cooldownMs && remaining) countdown(cooldownMs)
     if (cap != null) maxInput = cap
+    $('#moreChars').hidden = !canExtend
+    $('#extendedInput').hidden = !extendedUntil
+    if (extendedUntil) {
+      $('#extendedInput').textContent = 'Разрешено до ' + inputLimit() + ' символов на одну следующую генерацию до ' +
+        new Date(extendedUntil).toLocaleString('ru-RU') + '. Даже короткий текст использует разрешение.'
+      if ($('#botLink').dataset.kind === 'chars') $('#botLink').hidden = true
+    }
     $('#count').textContent = input.value.length.toLocaleString('ru') + ' / ' + inputLimit()
     const unavailable = enabled === false || budgetFull
     output.classList.toggle('exhausted', unavailable || remaining === 0 || personalRemaining === 0)
@@ -217,7 +224,10 @@ async function refreshQuota() {
         personal.textContent = '+1 к вашей квоте — ' + new Date(personalNextAt).toLocaleString('ru-RU')
         output.append(personal)
       }
-      quotaTimer = setTimeout(refreshQuota, Math.max(10000, nextAt - Date.now() + 500))
+    }
+    if (nextAt || extendedUntil) {
+      const next = Math.min(nextAt || Infinity, extendedUntil || Infinity)
+      quotaTimer = setTimeout(refreshQuota, Math.max(10000, next - Date.now() + 500))
     }
   } catch {
     if (request === quotaRequest) output.textContent = 'Остаток расшифровок временно недоступен'

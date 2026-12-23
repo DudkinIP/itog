@@ -12,18 +12,26 @@ async function api(query = '', method = 'GET', data) {
 function displayUser({ name, admin, quotaTelegram }) {
   const request = $('#requestQuota')
   request.hidden = !name || !quotaTelegram
-  const open = $('#openTelegram')
-  open.onclick = request.hidden ? null : async () => {
-    open.disabled = true
+  const quota = $('#openTelegram')
+  const chars = $('#moreChars')
+  const link = $('#botLink')
+  link.hidden = true
+  async function prepare(forChars) {
+    quota.disabled = chars.disabled = true
+    link.hidden = true
     try {
-      const { ticket } = await api('?quota', 'POST')
-      $('#botLink').href = 'https://t.me/' + quotaTelegram + '?start=' + ticket
-      $('#botLink').hidden = false
-      open.textContent = 'Обновить ссылку'
+      const { ticket } = await api(forChars ? '?quota&chars' : '?quota', 'POST')
+      link.href = 'https://t.me/' + quotaTelegram + '?start=' + ticket
+      link.dataset.kind = forChars ? 'chars' : 'quota'
+      link.textContent = forChars ? 'Открыть бота · 50 000 символов ↗' : 'Открыть бота · +5 расшифровок ↗'
+      link.hidden = false
+      link.focus()
     } catch (error) {
       notice.textContent = error.message
-    } finally { open.disabled = false }
+    } finally { quota.disabled = chars.disabled = false }
   }
+  quota.onclick = request.hidden ? null : () => prepare(false)
+  chars.onclick = request.hidden ? null : () => prepare(true)
   $('#adminLink').hidden = !admin
   $('#login').hidden = !!name
   $('#history').hidden = $('#logout').hidden = !name

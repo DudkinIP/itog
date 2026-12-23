@@ -15,13 +15,16 @@ try {
     const report = { title: 'Выпуск версии', summary: ['Релиз в пятницу.'],
       tasks: [{ action: 'Проверить форму', owner: 'Борис', quote: 'Борис проверит форму.', done: false }] }
     let attempts = 0
+    let extended = false
     await page.route('**/api/summary', route => {
-      if (route.request().method() === 'GET') return route.fulfill({ json: { remaining: 10, limit: 10, personalRemaining: 2, personalLimit: 2, maxInput: 20000 } })
+      if (route.request().method() === 'GET') return route.fulfill({ json: { remaining: 10, limit: 10, personalRemaining: 2, personalLimit: 2,
+        maxInput: extended ? 50000 : 20000, canExtend: !extended, extendedUntil: extended ? Date.now() + 86400000 : null } })
       attempts++
       if (attempts === 1) return route.fulfill({ status: 503, json: { error: 'Ошибка сервиса' } })
       return route.fulfill({ json: report })
     })
     await page.goto(origin)
+    assert.equal(await page.isVisible('#moreChars'), false)
     await page.fill('#text', '   ')
     await page.click('#submit')
     await page.getByText('Введите текст встречи', { exact: false }).waitFor()
@@ -47,14 +50,23 @@ try {
     assert.equal(attempts, 2)
     let rows = [{ ...report, revision: 'one', date: Date.now() }]
     await page.route('**/api/account*', route => {
+      if (route.request().url().endsWith('?quota&chars')) return route.fulfill({ json: { ticket: 'demo' } })
       if (route.request().method() === 'DELETE') {
         assert.match(route.request().url(), /revision=one/)
         rows = []
         return route.fulfill({ json: {} })
       }
-      return route.fulfill({ json: route.request().url().includes('history') ? rows : { name: 'test@example.com' } })
+      return route.fulfill({ json: route.request().url().includes('history') ? rows : { name: 'test@example.com', quotaTelegram: 'test_bot' } })
     })
     await page.reload()
+    await page.click('#moreChars')
+    await page.waitForSelector('#botLink')
+    assert.equal(await page.getAttribute('#botLink', 'href'), 'https://t.me/test_bot?start=demo')
+    extended = true
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await page.waitForSelector('#extendedInput')
+    assert.equal(await page.isVisible('#moreChars'), false)
+    assert.match(await page.textContent('#count'), /50\s000/)
     await page.click('#history')
     await page.fill('#search', 'Нет совпадений')
     await page.getByText('Совпадений нет.', { exact: false }).waitFor()

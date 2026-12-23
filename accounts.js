@@ -172,7 +172,7 @@ export async function handleAccount(req, res) {
       const user = await account(req)
       if (!user) return fail(401, 'Войдите снова.')
       if (!botName()) return fail(503, 'Бот пока недоступен.')
-      const ticket = await createTicket(user)
+      const ticket = await createTicket(user, query.has('chars') ? 'chars' : 'quota')
       if (!ticket) return fail(429, 'Слишком много ссылок. Попробуйте через 10 минут.')
       return send(200, { ticket })
     }

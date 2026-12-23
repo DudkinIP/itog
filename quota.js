@@ -3,6 +3,7 @@ import { isIP } from 'node:net'
 import { ledger } from './ledger.js'
 
 const day = 86400000
+export const maxExtendedInput = 50000
 const pause = 10000
 const dollar = 1e9
 
@@ -19,7 +20,7 @@ export function limits() {
     guest: setting('GUEST_DAILY_LIMIT', 2, 100),
     user: setting('USER_DAILY_LIMIT', 5, 100),
     global: setting('GLOBAL_DAILY_LIMIT', 10, 100),
-    input: setting('MAX_INPUT_CHARS', 20000, 50000),
+    input: setting('MAX_INPUT_CHARS', 20000, maxExtendedInput),
     output: setting('MAX_OUTPUT_TOKENS', 1500, 10000),
     daily: setting('DAILY_BUDGET_USD', 0.50, 10000, true),
     monthly: setting('MONTHLY_BUDGET_USD', 5, 10000, true)
@@ -66,10 +67,16 @@ export function grantQuota({ id, who, shared, amount }) {
   })
 }
 
+function inputGrant(state, who, now) {
+  return state.requests?.find(r => r.kind === 'chars' && r.who === who &&
+    r.decision === 'yes' && !r.used && r.until > now)
+}
+
 function status(state, who, now, config) {
   const { daily, monthly } = windows(state, now)
   const own = daily.filter(e => e.who === who)
-  const bonus = state.requests?.some(r => r.who === who && r.decision === 'yes' && r.until > now)
+  const bonus = state.requests?.some(r => r.kind !== 'chars' && r.who === who && r.decision === 'yes' && r.until > now)
+  const extended = config.input > 0 && who.startsWith('user:') && inputGrant(state, who, now)
   const extra = total(state.grants.filter(g => g.who === who))
   const personalLimit = who.startsWith('user:') ? config.user + (bonus ? 5 : 0) + extra : config.guest
   const limit = config.global + sharedBonus(state)
@@ -77,7 +84,9 @@ function status(state, who, now, config) {
   const personalRemaining = Math.max(0, personalLimit - own.length)
   return {
     limit, remaining, personalLimit, personalRemaining,
-    maxInput: config.input, enabled: state.enabled,
+    maxInput: extended ? maxExtendedInput : config.input, extendedUntil: extended?.until,
+    canExtend: who.startsWith('user:') ? config.input > 0 && config.input < maxExtendedInput && !extended : undefined,
+    enabled: state.enabled,
     budgetFull: total(daily) >= config.daily || total(monthly) >= config.monthly,
     cooldownMs: daily.length ? Math.max(0, daily.at(-1).at + pause - now) : 0,
     nextAt: daily.length ? daily[0].at + day : null,
@@ -89,11 +98,13 @@ export function quotaStatus(who) {
   return ledger(state => status(state, who, Date.now(), limits()), true)
 }
 
-export function reserveQuota(who, amount, config) {
+export function reserveQuota(who, amount, config, length = 0) {
   if (!Number.isSafeInteger(amount) || amount <= 0) throw Error('Invalid reservation')
   return ledger(state => {
     const now = Date.now()
     const info = status(state, who, now, config)
+    if (length > info.maxInput)
+      return { status: 413, error: 'Сократите текст до ' + info.maxInput + ' символов.' }
     const { daily, monthly } = windows(state, now)
     if (!info.enabled) return { error: 'Генерация временно отключена владельцем.' }
     if (!info.remaining || !info.personalRemaining) {
@@ -106,6 +117,7 @@ export function reserveQuota(who, amount, config) {
     if (total(monthly) + amount > config.monthly) return { error: 'На этот запрос не хватает месячного бюджета.' }
     if (total(daily) + amount > config.daily) return { error: 'На этот запрос не хватает бюджета за 24 часа.' }
     const id = randomUUID()
+    if (info.extendedUntil) inputGrant(state, who, now).used = true
     state.entries.push({ id, at: now, who, amount, reserved: true })
     return { id }
   })
@@ -145,7 +157,7 @@ export function dashboard(enabled) {
     return {
       enabled: state.enabled, daily: stats(daily, config.daily), monthly: stats(monthly, config.monthly),
       pending: requests.filter(r => !r.decision).length,
-      bonuses: new Set([...requests.filter(r => r.decision === 'yes'), ...state.grants]
+      bonuses: new Set([...requests.filter(r => r.decision === 'yes' && !r.used), ...state.grants]
         .map(r => r.who).filter(Boolean)).size,
       limit: config.global + sharedBonus(state), meetings: monthly.filter(e => e.success).length,
       users: new Set(monthly.filter(e => e.who?.startsWith('user:')).map(e => e.who)).size,

@@ -170,8 +170,15 @@ test('Email verification, password reset, private history, deletion and logout',
   let code
   let now = Date.now()
   const messages = []
+  let modelCalls = 0
   t.mock.method(Date, 'now', () => now)
   t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url === 'https://api.openai.com/v1/chat/completions') {
+      modelCalls++
+      return Response.json({ usage: { prompt_tokens: 100, completion_tokens: 50 }, choices: [{ message: {
+        content: JSON.stringify({ summary: ['Итог встречи'], tasks: [] })
+      } }] })
+    }
     if (url.startsWith('https://api.telegram.org/bottest/')) {
       messages.push(JSON.parse(options.body))
       return Response.json({ ok: true })
@@ -221,9 +228,9 @@ test('Email verification, password reset, private history, deletion and logout',
   assert.ok(messages[0].text.includes(email))
   await webhook(start)
   assert.equal(messages.filter(m => m.chat_id === '123').length, 1)
-  const click = id => webhook({ callback_query: { id: 'query', from: { id },
+  const click = (id, message = messages[0]) => webhook({ callback_query: { id: 'query', from: { id },
     message: { chat: { id: 123 }, text: 'request', message_id: 1 },
-    data: messages[0].reply_markup.inline_keyboard[0][0].callback_data } })
+    data: message.reply_markup.inline_keyboard[0][0].callback_data } })
   const quota = async () => (await (await request(origin + '/api/summary', { headers: { cookie: first } })).json()).personalLimit
   await click(45)
   assert.equal(await quota(), 5)
@@ -233,6 +240,34 @@ test('Email verification, password reset, private history, deletion and logout',
   assert.equal((await dashboard()).bonuses, 1)
   assert.equal((await dashboard()).pending, 0)
   assert.equal(messages.filter(m => m.chat_id === 45 && m.text.startsWith('Одобрено')).length, 1)
+  const longText = (size, cookie = first) => request(origin + '/api/summary', {
+    method: 'POST', headers: { cookie, 'content-type': 'application/json' },
+    body: JSON.stringify({ text: 'я'.repeat(size) })
+  })
+  const charLimit = async () => (await (await request(origin + '/api/summary', { headers: { cookie: first } })).json()).maxInput
+  const chars = await request(base + '?quota&chars', { method: 'POST', headers: { cookie: first, 'x-itog': '1' } })
+  await webhook({ message: { ...start.message, text: '/start ' + (await chars.json()).ticket } })
+  const approval = messages.find(m => m.reply_markup && m.text.includes('50000'))
+  assert.ok(approval)
+  assert.equal((await longText(20001)).status, 413)
+  await click(123, approval)
+  assert.equal(await charLimit(), 50000)
+  assert.equal(await quota(), 10)
+  assert.equal((await longText(50001)).status, 413)
+  assert.equal((await longText(50000, '')).status, 413)
+  await saveReport({ headers: { cookie: first } }, { summary: ['Кеш'], tasks: [] }, 'я'.repeat(10))
+  assert.equal((await (await longText(10)).json()).cached, true)
+  assert.equal(await charLimit(), 50000)
+  process.env.OPENAI_API_KEY = 'test'
+  process.env.DAILY_BUDGET_USD = '0'
+  assert.equal((await longText(50000)).status, 429)
+  delete process.env.DAILY_BUDGET_USD
+  assert.equal(await charLimit(), 50000)
+  assert.equal((await longText(50000)).status, 200)
+  await click(123, approval)
+  assert.equal(await charLimit(), 20000)
+  assert.equal((await longText(20001)).status, 413)
+  assert.equal(modelCalls, 1)
   now += 86400001
   assert.equal(await quota(), 5)
   assert.equal((await dashboard()).bonuses, 0)

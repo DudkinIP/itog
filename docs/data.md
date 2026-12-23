@@ -71,6 +71,8 @@ erDiagram
     }
     REQUEST {
         string id
+        string kind
+        boolean used
         string who
         int chat
         int until
