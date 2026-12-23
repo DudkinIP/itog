@@ -158,6 +158,14 @@ dialog[open],section.ready article{animation:appear .18s ease-out}
 #panel a,#adminLink{color:inherit;font-weight:bold}
 #toggle{background:#ffdc41;border:2px solid;padding:12px 16px;border-radius:12px;margin-right:20px}
 #state{font-weight:bold;color:#38205f}
+#grant{margin:24px 0;gap:14px}
+#grant p{margin:0;font-size:15px}
+#grant label{font-size:15px;letter-spacing:normal}
+#grant input,#grant select{display:block;width:100%;margin-top:5px;border:1px solid #867c94;border-radius:9px;padding:10px;font:400 16px "Segoe UI",sans-serif;background:white;color:inherit}
+#grant select{white-space:normal}
+#addQuota{align-self:flex-start;border-radius:10px;background:#392562;color:white;padding:13px 20px}
+#grantResult{overflow-wrap:anywhere;font-weight:600}
+#grantResult:empty{display:none}
 
 
 

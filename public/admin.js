@@ -2,6 +2,10 @@ const toggle = document.querySelector('#toggle')
 const refresh = document.querySelector('#refresh')
 const state = document.querySelector('#state')
 const metrics = document.querySelector('#metrics')
+const grant = document.querySelector('#grant')
+const addQuota = document.querySelector('#addQuota')
+const result = document.querySelector('#grantResult')
+const { scope, email, amount } = grant.elements
 const usd = value => '$' + value.toFixed(5)
 let enabled
 
@@ -26,7 +30,7 @@ function spending(label, stats) {
 }
 
 async function load(mode) {
-  toggle.disabled = refresh.disabled = true
+  toggle.disabled = refresh.disabled = addQuota.disabled = true
   try {
     const response = await fetch('/api/admin?' + (mode ? 'mode=' + mode : 'stats'), {
       method: mode ? 'POST' : 'GET', headers: { 'X-Itog': '1' }, cache: 'no-store'
@@ -46,7 +50,7 @@ async function load(mode) {
     enabled = data.enabled
     state.textContent = enabled ? 'Генерация включена' : 'Новые обращения к модели отключены'
     toggle.textContent = enabled ? 'Отключить генерацию' : 'Включить генерацию'
-    toggle.disabled = false
+    toggle.disabled = addQuota.disabled = false
   } catch (error) {
     metrics.replaceChildren()
     state.textContent = error.message
@@ -54,4 +58,35 @@ async function load(mode) {
 }
 toggle.onclick = () => load(enabled ? 'disable' : 'enable')
 refresh.onclick = () => load()
+scope.onchange = () => {
+  email.required = scope.value !== 'global'
+  document.querySelector('#recipient').hidden = email.disabled = !email.required
+}
+scope.onchange()
+let pending
+grant.onsubmit = async event => {
+  event.preventDefault()
+  if (addQuota.disabled) return
+  const data = { scope: scope.value, amount: amount.valueAsNumber, email: email.disabled ? '' : email.value.trim() }
+  const key = JSON.stringify(data)
+  if (pending?.key !== key) pending = { key, id: crypto.randomUUID() }
+  toggle.disabled = refresh.disabled = addQuota.disabled = true
+  result.textContent = 'Сохраняем…'
+  try {
+    const response = await fetch('/api/admin?mode=grant', {
+      method: 'POST', headers: { 'X-Itog': '1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...data, id: pending.id })
+    })
+    const info = await response.json()
+    if (!response.ok) throw Error(info.error || 'Не удалось изменить квоту.')
+    pending = null
+    const personal = data.email ? ' Личный остаток для ' + data.email + ' — ' + info.personalRemaining + '.' : ''
+    result.textContent = 'Добавлено ' + data.amount + ' до ' + new Date(info.until).toLocaleString('ru-RU') +
+      '.' + personal + ' Общий остаток — ' + info.remaining + '.'
+    await load()
+  } catch (error) {
+    result.textContent = error.message
+    toggle.disabled = refresh.disabled = addQuota.disabled = false
+  }
+}
 load()

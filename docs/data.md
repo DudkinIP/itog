@@ -11,6 +11,15 @@ erDiagram
     USERS ||..o{ REQUEST : submits
     BUDGET ||..o{ ENTRY : records
     BUDGET ||..o{ REQUEST : tracks
+    BUDGET ||..o{ GRANT : includes
+    USERS o|..o{ GRANT : receives
+    GRANT {
+        string id
+        string who
+        boolean shared
+        int amount
+        int until
+    }
     USERS {
         string id PK
         string salt
@@ -49,6 +58,7 @@ erDiagram
         boolean enabled
         json entries
         json requests
+        json grants
     }
     ENTRY {
         string id

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { limits, price, identity, quotaStatus, reserveQuota, settle, dashboard } from './quota.js'
+import { limits, price, identity, quotaStatus, reserveQuota, settle, dashboard, grantQuota } from './quota.js'
 import { prepareRequest } from './openai.js'
 
 function isolated(t, env = {}) {
@@ -19,6 +19,26 @@ function isolated(t, env = {}) {
   })
   return ms => { now += ms }
 }
+
+test('admin grants stack, expire independently and preserve the spending cap', async t => {
+  const advance = isolated(t, { USER_DAILY_LIMIT: '0', GLOBAL_DAILY_LIMIT: '0', DAILY_BUDGET_USD: '0.01' })
+  const who = 'user:one'
+  const reserve = amount => reserveQuota(who, amount, limits())
+  await grantQuota({ id: 'a', who, amount: 2, shared: false })
+  assert.ok((await reserve(1)).error)
+  advance(10000)
+  await grantQuota({ id: 'b', who, amount: 1, shared: true })
+  assert.equal((await quotaStatus(who)).personalLimit, 3)
+  assert.equal((await quotaStatus('user:two')).personalLimit, 0)
+  assert.ok((await reserve(10000001)).error)
+  assert.ok((await reserve(10000000)).id)
+  assert.equal((await quotaStatus(who)).remaining, 0)
+  advance(86400000 - 10000)
+  assert.equal((await quotaStatus(who)).personalLimit, 1)
+  advance(10000)
+  assert.equal((await quotaStatus(who)).personalLimit, 0)
+  assert.equal((await dashboard()).limit, 0)
+})
 
 test('personal limits, IP trust and shared cap', async t => {
   const advance = isolated(t, { GLOBAL_DAILY_LIMIT: '8' })

@@ -261,6 +261,26 @@ test('Email verification, password reset, private history, deletion and logout',
   assert.equal((await request(panel + '?stats', { headers: { cookie: bob } })).status, 403)
   const adminStats = await request(panel + '?stats', { headers: { cookie: alice } })
   assert.equal((await adminStats.json()).monthly.budget, 5)
+  const grant = (cookie, scope, amount, email, id = crypto.randomUUID()) => request(panel + '?mode=grant', {
+    method: 'POST', headers: { cookie, 'x-itog': '1', 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
+    body: JSON.stringify({ scope, amount, email, id })
+  })
+  assert.equal((await grant(bob, 'global', 5)).status, 403)
+  assert.equal((await grant(alice, 'user', 5, 'missing@example.com')).status, 404)
+  for (const n of [0, -1, 101, 2.5, '3']) assert.equal((await grant(alice, 'global', n)).status, 400)
+  const id = crypto.randomUUID()
+  for (let i = 0; i < 2; i++) {
+    const change = await grant(alice, 'both', 7, 'Bob@Example.com', id)
+    assert.equal(change.status, 200)
+    assert.equal((await change.json()).personalRemaining, 12)
+  }
+  assert.equal((await grant(alice, 'both', 6, 'bob@example.com', id)).status, 409)
+  assert.equal((await dashboard()).limit, 17)
+  assert.equal((await (await grant(alice, 'global', 2)).json()).remaining, 19)
+  assert.equal((await (await grant(alice, 'user', 3, email)).json()).personalRemaining, 8)
+  const updatedQuota = await (await request(origin + '/api/summary', { headers: { cookie: bob } })).json()
+  assert.equal(updatedQuota.personalLimit, 12)
+  assert.equal(updatedQuota.limit, 19)
   assert.equal((await control(bob, 'disable')).status, 403)
   assert.equal((await (await control(alice, 'disable')).json()).enabled, false)
   assert.equal((await reserveQuota('guest:a', 1, limits())).id, undefined)

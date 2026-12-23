@@ -41,6 +41,7 @@ export function price(input, output, cached = 0) {
 function windows(state, now) {
   const date = new Date(now)
   const monthStart = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1)
+  state.grants = (state.grants || []).filter(g => g.until > now)
   state.entries = state.entries.filter(e => e.at >= monthStart || e.at > now - day)
   const daily = state.entries.filter(e => e.at > now - day)
   const monthly = state.entries.filter(e => e.at >= monthStart)
@@ -48,15 +49,34 @@ function windows(state, now) {
 }
 
 const total = entries => entries.reduce((sum, e) => sum + e.amount, 0)
+const sharedBonus = state => total(state.grants.filter(g => g.shared))
+
+export function grantQuota({ id, who, shared, amount }) {
+  return ledger(state => {
+    const now = Date.now()
+    const config = limits()
+    windows(state, now)
+    const previous = state.grants.find(g => g.id === id)
+    if (previous && (previous.who !== who || previous.shared !== shared || previous.amount !== amount))
+      return { error: 'Этот запрос уже обработан с другими параметрами.' }
+    if (!previous) state.grants.push({ id, who, shared, amount, until: now + day })
+    const info = status(state, who || 'global', now, config)
+    return { until: previous?.until ?? now + day, remaining: info.remaining,
+      personalRemaining: who ? info.personalRemaining : null }
+  })
+}
+
 function status(state, who, now, config) {
   const { daily, monthly } = windows(state, now)
   const own = daily.filter(e => e.who === who)
   const bonus = state.requests?.some(r => r.who === who && r.decision === 'yes' && r.until > now)
-  const personalLimit = who.startsWith('user:') ? config.user + (bonus ? 5 : 0) : config.guest
-  const remaining = Math.max(0, config.global - daily.length)
+  const extra = total(state.grants.filter(g => g.who === who))
+  const personalLimit = who.startsWith('user:') ? config.user + (bonus ? 5 : 0) + extra : config.guest
+  const limit = config.global + sharedBonus(state)
+  const remaining = Math.max(0, limit - daily.length)
   const personalRemaining = Math.max(0, personalLimit - own.length)
   return {
-    limit: config.global, remaining, personalLimit, personalRemaining,
+    limit, remaining, personalLimit, personalRemaining,
     maxInput: config.input, enabled: state.enabled,
     budgetFull: total(daily) >= config.daily || total(monthly) >= config.monthly,
     cooldownMs: daily.length ? Math.max(0, daily.at(-1).at + pause - now) : 0,
@@ -79,7 +99,7 @@ export function reserveQuota(who, amount, config) {
     if (!info.remaining || !info.personalRemaining) {
       const personal = !info.personalRemaining
       const next = personal ? ownReset(daily.filter(e => e.who === who), info.personalLimit)
-        : ownReset(daily, config.global)
+        : ownReset(daily, info.limit)
       return { error: personal ? 'Ваш лимит за 24 часа исчерпан.' : 'Общий лимит за 24 часа исчерпан.', wait: next && next - now }
     }
     if (info.cooldownMs) return { error: 'Между запросами нужна пауза.', wait: info.cooldownMs }
@@ -125,8 +145,9 @@ export function dashboard(enabled) {
     return {
       enabled: state.enabled, daily: stats(daily, config.daily), monthly: stats(monthly, config.monthly),
       pending: requests.filter(r => !r.decision).length,
-      bonuses: requests.filter(r => r.decision === 'yes').length,
-      limit: config.global, meetings: monthly.filter(e => e.success).length,
+      bonuses: new Set([...requests.filter(r => r.decision === 'yes'), ...state.grants]
+        .map(r => r.who).filter(Boolean)).size,
+      limit: config.global + sharedBonus(state), meetings: monthly.filter(e => e.success).length,
       users: new Set(monthly.filter(e => e.who?.startsWith('user:')).map(e => e.who)).size,
       tokens: monthly.reduce((sum, e) => sum + (e.tokens || 0), 0)
     }

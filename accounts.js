@@ -67,7 +67,12 @@ async function passwordHash(password, salt) {
   return derive(password, salt, 64, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 })
 }
 
-async function body(req, max = 2048) {
+export async function registeredIdentity(email) {
+  const key = 'user:' + digest(email.trim().toLowerCase())
+  return await store('get', key) ? key : null
+}
+
+export async function body(req, max = 2048) {
   if (req.body !== undefined) return req.body
   const chunks = []
   let size = 0
