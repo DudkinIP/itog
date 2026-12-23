@@ -4,6 +4,7 @@ import { botName, telegram } from './telegram.js'
 
 // Align windows across Vercel instances so Retry-After matches the reset.
 const policies = {
+  click: [60, 60, 'диагностика кнопок'],
   summary: [15, 60, 'обработка встреч'],
   status: [90, 60, 'проверка квоты'],
   account: [90, 60, 'аккаунт и история'],
@@ -26,7 +27,7 @@ export async function alertAdmin(reason) {
   } catch { console.warn('Security alert unavailable') }
 }
 
-export async function rateLimited(req, res, policy) {
+export async function rateLimited(req, res, policy, log) {
   const [max, seconds, label] = policies[policy]
   const now = Date.now()
   const window = Math.floor(now / (seconds * 1000))
@@ -46,7 +47,14 @@ export async function rateLimited(req, res, policy) {
   if (count <= max) return false
   if (blocked.size >= 2048) blocked.delete(blocked.keys().next().value)
   blocked.set(key, reset)
-  if (count === max + 1) await alertAdmin('Превышен лимит с одного IP (' + label + '), ' + max + ' за ' + seconds + ' с.')
+  if (count === max + 1) {
+    if (log) {
+      log.action = 'Лимит по IP'
+      log.detail = label
+      await log.write(429)
+    }
+    await alertAdmin('Превышен лимит с одного IP (' + label + '), ' + max + ' за ' + seconds + ' с.')
+  }
   return reject(Math.max(1, Math.ceil((reset - Date.now()) / 1000)))
 }
 

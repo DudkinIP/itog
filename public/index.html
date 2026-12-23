@@ -12,6 +12,7 @@
 <button id="history" hidden>История</button><button id="logout" hidden>Выйти</button></nav></header>
 <main>
 <aside id="notice" role="status"></aside>
+<small hidden id="traceNotice"></small>
 <h1>Созвон мог быть <span>письмом.</span></h1>
 <p>Вставьте расшифровку. Кот выделит главное и разложит задачи по лапкам.</p>
 <div class="grid">
@@ -113,7 +114,7 @@
 <dialog id="question" aria-labelledby="questionText">
 <form method="dialog">
 <h2 id="questionText"></h2>
-<button value="cancel" autofocus>Отмена</button>
+<button value="cancel" data-control="cancel" autofocus>Отмена</button>
 <button value="yes" id="accept">Продолжить</button>
 </form>
 </dialog>

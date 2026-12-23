@@ -27,6 +27,13 @@ const schema = `
 `
 
 function executeOperation(db, op, key, value, expires) {
+  if (op === 'event') {
+    db.prepare('INSERT INTO temporary VALUES (?,?,?)').run('event:' + JSON.parse(value).id, value, expires)
+    db.exec("DELETE FROM temporary WHERE rowid IN (SELECT rowid FROM temporary WHERE key GLOB 'event:*' ORDER BY rowid DESC LIMIT -1 OFFSET 200)")
+    return
+  }
+  if (op === 'events')
+    return db.prepare("SELECT value FROM temporary WHERE key GLOB 'event:*' ORDER BY rowid DESC LIMIT 200").all().map(row => row.value)
   const id = key.slice(key.indexOf(':') + 1)
   if (key.startsWith('user:')) {
     if (op === 'get') {

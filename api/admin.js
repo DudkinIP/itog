@@ -1,6 +1,7 @@
 import { account, isAdmin, body, registeredIdentity } from '../accounts.js'
 import { dashboard, grantQuota } from '../quota.js'
 import { rateLimited } from '../protection.js'
+import { requestLog, recentEvents, threshold, configureLevel, levels } from '../events.js'
 
 const page = `<!doctype html>
 <html lang="ru"><head>
@@ -33,26 +34,74 @@ const page = `<!doctype html>
 <output id="grantResult" role="status"></output>
 </form>
 <p>Резерв учитывает запросы в работе и ответы без данных о токенах. Сохранённые итоги доступны даже при остановленной генерации.</p>
+<h2>Журнал событий</h2>
+<p>Последние 200 событий за семь дней. Время указано по вашему часовому поясу.</p>
+<div id="logConfig">
+<label for="threshold">Записывать начиная с уровня</label>
+<select id="threshold" disabled>
+<option value="trace">TRACE · кнопки и запросы</option><option value="debug">DEBUG · диагностика API</option>
+<option value="info" selected>INFO · основные события</option><option value="warn">WARN · предупреждения</option>
+<option value="error">ERROR · только ошибки</option>
+</select>
+<button id="saveLevel" disabled>Сохранить</button>
+<small id="configStatus" role="status"></small>
+</div>
+<p>Для TRACE обновите вкладку пользователя. Нажмите на ID вкладки в журнале, чтобы увидеть её события.</p>
+<div id="logTools">
+<select id="level" aria-label="Уровень события">
+<option value="">Все уровни</option><option value="error">Ошибки</option>
+<option value="warn">Предупреждения</option><option value="info">Информация</option>
+<option value="debug">DEBUG</option><option value="trace">TRACE</option>
+</select>
+<input type="search" id="logSearch" aria-label="Поиск по журналу" placeholder="Событие, HTTP или ID запроса">
+<button id="refreshLog">Обновить журнал</button>
+<label><input id="liveLog" type="checkbox"> Каждые 5 секунд</label>
+</div>
+<p id="logStatus" role="status"></p>
+<ol id="events"></ol>
 </main></body></html>`
 
 export default async function admin(req, res) {
   res.setHeader('Cache-Control', 'private, no-store')
-  const json = (status, data) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(data))
+  const log = requestLog(res, 'Доступ к админке')
+  const json = log.json
   try {
-    if (await rateLimited(req, res, 'admin')) return
+    if (await rateLimited(req, res, 'admin', log)) return
     const user = await account(req)
     if (!isAdmin(user)) return json(403, { error: 'Доступ только для администратора. Войдите на главной странице.' })
     const params = new URL(req.url, 'https://localhost').searchParams
     if (req.method === 'GET') {
-      if (params.has('stats')) return json(200, await dashboard())
+      if (params.has('logs')) {
+        log.action = 'Журнал'
+        const [events, level] = await Promise.all([recentEvents(), threshold()])
+        log.minimum = level
+        return json(200, { events, level })
+      }
+      if (params.has('stats')) {
+        log.action = 'Статистика'
+        return json(200, await dashboard())
+      }
+      await log.write(200)
       return res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(page)
     }
     if (req.method !== 'POST') return json(405, {})
     if (req.headers['x-itog'] !== '1' || req.headers['sec-fetch-site'] !== 'same-origin') return json(403, {})
     const mode = params.get('mode')
-    if (mode === 'guests-off' || mode === 'guests-on')
+    if (mode === 'logging') {
+      log.action = 'Настройка журнала'
+      const level = params.get('level')
+      if (!levels.includes(level)) return json(400, { error: 'Неизвестный уровень.' })
+      await configureLevel(level)
+      log.minimum = level
+      log.detail = level.toUpperCase()
+      return json(200, { level })
+    }
+    if (mode === 'guests-off' || mode === 'guests-on') {
+      log.action = mode === 'guests-on' ? 'Включение гостевого доступа' : 'Отключение гостевого доступа'
       return json(200, await dashboard(undefined, mode === 'guests-on'))
+    }
     if (mode === 'grant') {
+      log.action = 'Выдача квоты'
       let data
       try { data = await body(req) } catch { return json(400, { error: 'Некорректный запрос.' }) }
       const { id, scope, amount, email } = data || {}
@@ -67,9 +116,11 @@ export default async function admin(req, res) {
         if (!who) return json(404, { error: 'Аккаунт с такой почтой не найден.' })
       }
       const result = await grantQuota({ id, who, shared: scope !== 'user', amount })
+      log.detail = ({ global: 'Общая', user: 'Личная', both: 'Личная и общая' })[scope] + ' · +' + amount
       return json(result.error ? 409 : 200, result)
     }
     if (!['enable', 'disable'].includes(mode)) return json(400, {})
+    log.action = mode === 'enable' ? 'Включение генерации' : 'Отключение генерации'
     return json(200, await dashboard(mode === 'enable'))
   } catch {
     return json(503, { error: 'Статистика недоступна. Проверьте хранилище и настройки лимитов.' })

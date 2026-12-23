@@ -1,7 +1,7 @@
 const notice = $('#notice')
 const archive = $('#archive')
 async function api(query = '', method = 'GET', data) {
-  const response = await fetch('/api/account' + query, {
+  const response = await appFetch('/api/account' + query, {
     method, body: JSON.stringify(data), headers: { 'X-Itog': '1', 'Content-Type': 'application/json' }, cache: 'no-store'
   })
   const result = await response.json()
@@ -134,6 +134,7 @@ function entry(data) {
   text.textContent = [data.title, 'Резюме встречи', ...summary.map(s => '• ' + s), '', 'Задачи',
     ...(actions.length ? actions.map(s => '• ' + s) : ['На встрече задачи не обсуждали.'])].join('\n')
   const copy = document.createElement('button')
+  copy.dataset.control = 'historyCopy'
   copy.textContent = 'Скопировать'
   copy.onclick = async () => {
     try {
@@ -142,6 +143,7 @@ function entry(data) {
     } catch { copy.textContent = 'Выделите текст вручную' }
   }
   const open = document.createElement('button')
+  open.dataset.control = 'historyOpen'
   open.textContent = 'Открыть отчёт →'
   open.onclick = () => {
     archive.close()
@@ -149,6 +151,7 @@ function entry(data) {
     notice.textContent = 'Открыто из истории. Текст в поле ввода оставлен без изменений.'
   }
   const remove = document.createElement('button')
+  remove.dataset.control = 'historyDelete'
   remove.textContent = 'Удалить'
   remove.className = 'remove'
   remove.onclick = async () => {

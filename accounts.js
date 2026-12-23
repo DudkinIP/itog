@@ -1,4 +1,5 @@
 import { store } from './storage.js'
+import { requestLog, controlLabel } from './events.js'
 import { botName, createTicket } from './telegram.js'
 import { rateLimited, alertAdmin, checkTurnstile } from './protection.js'
 import { randomBytes, createHash, scrypt, randomInt, timingSafeEqual } from 'node:crypto'
@@ -85,7 +86,7 @@ export async function body(req, max = 2048) {
   return JSON.parse(Buffer.concat(chunks).toString())
 }
 
-async function sendCode(email, code) {
+async function sendCode(email, code, log) {
   const response = await fetch('https://api.resend.com/emails', {
     method: 'POST', signal: AbortSignal.timeout(8000),
     headers: { Authorization: 'Bearer ' + process.env.RESEND_API_KEY.trim(), 'Content-Type': 'application/json' },
@@ -113,6 +114,7 @@ async function sendCode(email, code) {
   }
   // Provider messages may contain the account owner's email address.
   console.warn('resend', codeName, response.status)
+  log.detail = 'Resend · ' + codeName + ' · HTTP ' + response.status
   return message
 }
 
@@ -126,15 +128,30 @@ function accountInfo(user) {
 export async function handleAccount(req, res) {
   res.setHeader('Cache-Control', 'no-store')
   const query = new URL(req.url, 'http://localhost').searchParams
-  const send = (status, data) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(data))
+  const log = requestLog(res, 'Аккаунт', req)
+  const send = log.json
   const fail = (status, error) => send(status, { error })
   const limited = () => fail(429, 'Слишком много попыток. Попробуйте позже.')
   const secure = process.env.VERCEL || req.socket?.encrypted || req.headers['x-forwarded-proto'] === 'https'
   const setCookie = (sid, age) => res.setHeader('Set-Cookie',
     'itog_sid=' + sid + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + age + (secure ? '; Secure' : ''))
   try {
-    if (await rateLimited(req, res, 'account')) return
+    if (req.method === 'POST' && query.has('click')) {
+      if (req.headers['x-itog'] !== '1' || req.headers['sec-fetch-site'] !== 'same-origin' || !log.tab)
+        return res.writeHead(403).end()
+      if (await rateLimited(req, res, 'click', log)) return
+      let data
+      try { data = await body(req, 128) } catch { return res.writeHead(400).end() }
+      log.detail = controlLabel(data?.control)
+      if (!log.detail) return res.writeHead(400).end()
+      log.action = 'Нажатие кнопки'
+      log.level = 'trace'
+      await log.write(204)
+      return res.writeHead(204).end()
+    }
+    if (await rateLimited(req, res, 'account', log)) return
     if (req.method === 'GET') {
+      log.action = query.has('history') ? 'История встреч' : 'Профиль'
       const user = await account(req)
       if (!query.has('history')) return send(200, accountInfo(user))
       if (!user) return fail(401, 'Войдите снова.')
@@ -143,6 +160,7 @@ export async function handleAccount(req, res) {
     if (req.headers['x-itog'] !== '1' || (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin'))
       return fail(403, 'Запрос отклонён.')
     if (req.method === 'PATCH' && query.has('history')) {
+      log.action = 'Изменение отчёта'
       const user = await account(req)
       if (!user) return fail(401, 'Войдите снова.')
       let input
@@ -158,6 +176,7 @@ export async function handleAccount(req, res) {
       return send(200, view(next))
     }
     if (req.method === 'DELETE' && query.has('history')) {
+      log.action = query.has('revision') ? 'Удаление отчёта' : 'Очистка истории'
       const user = await account(req)
       if (!user) return fail(401, 'Войдите снова.')
       if (query.has('revision')) {
@@ -172,6 +191,7 @@ export async function handleAccount(req, res) {
     }
     if (req.method !== 'POST') return fail(405, 'Используйте POST.')
     if (query.has('quota')) {
+      log.action = query.has('chars') ? 'Ссылка на увеличение объёма' : 'Ссылка на квоту'
       const user = await account(req)
       if (!user) return fail(401, 'Войдите снова.')
       if (!botName()) return fail(503, 'Бот пока недоступен.')
@@ -180,6 +200,7 @@ export async function handleAccount(req, res) {
       return send(200, { ticket })
     }
     if (query.has('logout')) {
+      log.action = 'Выход'
       const sid = cookie(req, 'itog_sid')
       if (sid) await store('del', 'session:' + digest(sid))
       setCookie('', 0)
@@ -192,11 +213,14 @@ export async function handleAccount(req, res) {
       return fail(400, 'Проверьте адрес почты.')
     const id = digest(email)
     if (query.has('code')) {
-      if (await rateLimited(req, res, 'mail')) return
+      log.action = 'Отправка кода'
+      if (await rateLimited(req, res, 'mail', log)) return
+      log.detail = 'Cloudflare Turnstile'
       try {
         if (!await checkTurnstile(data['cf-turnstile-response']))
           return fail(403, 'Пройдите проверку перед отправкой кода.')
       } catch { return fail(503, 'Проверка Cloudflare недоступна. Попробуйте позже.') }
+      log.detail = 'Resend'
       if (!process.env.RESEND_API_KEY?.trim() || !process.env.MAIL_FROM?.trim())
         return fail(503, 'Отправка писем ещё не настроена. Пока доступен гостевой режим.')
       if (await store('count', 'mail:' + id, null, 60) > 1)
@@ -206,7 +230,7 @@ export async function handleAccount(req, res) {
       if (sent > 20) return limited()
       const code = String(randomInt(10000000, 100000000))
       try {
-        const error = await sendCode(email, code)
+        const error = await sendCode(email, code, log)
         if (error) return fail(503, error)
       } catch (error) {
         console.warn('resend', error.name === 'TimeoutError' ? 'timeout' : 'connection_failed')
@@ -219,7 +243,8 @@ export async function handleAccount(req, res) {
       }
       return send(200, {})
     }
-    if (await rateLimited(req, res, 'signin')) return
+    log.action = query.has('confirm') ? 'Подтверждение почты' : 'Вход'
+    if (await rateLimited(req, res, 'signin', log)) return
     const { password, code } = data
     if (typeof password !== 'string' || password.length < 12 || password.length > 128)
       return fail(400, 'Пароль должен содержать от 12 до 128 символов.')
@@ -242,8 +267,8 @@ export async function handleAccount(req, res) {
     const sid = random()
     await store('set', 'session:' + digest(sid), JSON.stringify({ name: email, id, version: user.version }))
     setCookie(sid, ttl)
-    send(200, accountInfo({ name: email, key: 'history:' + id }))
+    return send(200, accountInfo({ name: email, key: 'history:' + id }))
   } catch {
-    fail(503, query.has('code') ? 'Не удалось проверить лимит отправки. Письмо не отправлено.' : 'Сервис временно недоступен.')
+    return fail(503, query.has('code') ? 'Не удалось проверить лимит отправки. Письмо не отправлено.' : 'Сервис временно недоступен.')
   }
 }

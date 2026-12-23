@@ -99,3 +99,72 @@ grant.onsubmit = async event => {
   }
 }
 load()
+
+const journal = document.querySelector('#events')
+const level = document.querySelector('#level')
+const search = document.querySelector('#logSearch')
+const minimum = document.querySelector('#threshold')
+const saveLevel = document.querySelector('#saveLevel')
+const configStatus = document.querySelector('#configStatus')
+const logStatus = document.querySelector('#logStatus')
+const refreshLog = document.querySelector('#refreshLog')
+const liveLog = document.querySelector('#liveLog')
+let entries = []
+
+function showEvents() {
+  const query = search.value.trim().toLowerCase()
+  const rows = entries.filter(e => (!level.value || level.value === e.level) &&
+    [e.action, e.id, e.detail, e.tab, e.status].join(' ').toLowerCase().includes(query))
+  logStatus.textContent = entries.length ? 'Показано ' + rows.length + ' из ' + entries.length : 'Пока нет событий.'
+  journal.replaceChildren(...rows.map(e => {
+    const row = document.createElement('li')
+    const badge = document.createElement('b')
+    badge.className = e.level
+    badge.textContent = e.level.toUpperCase()
+    const info = document.createElement('div')
+    const meta = document.createElement('small')
+    meta.textContent = new Date(e.at).toLocaleString('ru-RU') + ' · HTTP ' + e.status + ' · ' + e.ms + ' мс'
+    const id = document.createElement('code')
+    id.textContent = e.id
+    info.append(e.action, e.detail ? ' · ' + e.detail : '', meta, id)
+    if (e.tab) {
+      const filter = document.createElement('button')
+      filter.textContent = 'Вкладка ' + e.tab + (e.step ? ' · шаг ' + e.step : '')
+      filter.onclick = () => { search.value = e.tab; level.value = ''; showEvents() }
+      info.append(filter)
+    }
+    row.append(badge, info)
+    return row
+  }))
+}
+
+async function updateJournal(save = false) {
+  minimum.disabled = saveLevel.disabled = refreshLog.disabled = true
+  try {
+    const response = await fetch('/api/admin?' + (save ? 'mode=logging&level=' + minimum.value : 'logs'), {
+      method: save ? 'POST' : 'GET', headers: { 'X-Itog': '1' }, cache: 'no-store'
+    })
+    const data = await response.json()
+    if (!response.ok) throw Error(data.error || 'Журнал недоступен.')
+    if (save || !minimum.dataset.active || minimum.value === minimum.dataset.active) minimum.value = data.level
+    minimum.dataset.active = data.level
+    configStatus.textContent = 'Текущий уровень — ' + data.level.toUpperCase()
+    if (save) return await updateJournal()
+    entries = data.events
+    showEvents()
+    minimum.disabled = saveLevel.disabled = false
+  } catch (error) {
+    entries = []
+    journal.replaceChildren()
+    logStatus.textContent = error.message
+    liveLog.checked = false
+  } finally { refreshLog.disabled = false }
+}
+level.onchange = search.oninput = showEvents
+refreshLog.onclick = () => updateJournal()
+saveLevel.onclick = () => updateJournal(true)
+setInterval(() => {
+  if (liveLog.checked && !document.hidden && !refreshLog.disabled && document.activeElement !== minimum)
+    updateJournal()
+}, 5000)
+updateJournal()

@@ -22,7 +22,7 @@ function redisFailure(command, reason, status) {
   throw Error('Redis unavailable')
 }
 
-export async function redisCommand(config, args) {
+export async function redisCommand(config, args, timeout = 5000) {
   const { url, token } = config
   const command = args[0]
   if (!url || !token) redisFailure(command, 'missing_configuration')
@@ -30,7 +30,7 @@ export async function redisCommand(config, args) {
   let response
   try {
     response = await fetch(url, {
-      method: 'POST', signal: AbortSignal.timeout(5000), redirect: 'error',
+      method: 'POST', signal: AbortSignal.timeout(timeout), redirect: 'error',
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
       body: JSON.stringify(args.map(String))
     })

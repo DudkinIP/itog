@@ -40,7 +40,7 @@ function requests(state, now) {
   return state.requests
 }
 
-async function submit(id, chat) {
+async function submit(id, chat, log) {
   const key = 'bot:' + id
   const raw = await store('get', key)
   if (!raw) return notify(chat, 'Ссылка недействительна. Получите новую на сайте.')
@@ -73,10 +73,11 @@ async function submit(id, chat) {
     throw error
   }
   await store('take', key, raw)
+  log.detail = chars ? 'Заявка на объём' : 'Заявка на квоту'
   await notify(chat, 'Заявка отправлена. Решение придёт сюда.')
 }
 
-async function decide(query) {
+async function decide(query, log) {
   const admin = process.env.TELEGRAM_ADMIN_ID
   if (String(query.from?.id) !== admin || String(query.message?.chat?.id) !== admin) return
   const match = /^(yes|no):([\w-]{32})$/.exec(query.data)
@@ -91,6 +92,8 @@ async function decide(query) {
     return { chat: request.chat, kind: request.kind }
   })
   const chat = resolved?.chat
+  if (chat) log.detail = (resolved.kind === 'chars' ? 'Объём' : 'Квота') +
+    (decision === 'yes' ? ' · одобрено' : ' · отказано')
   const result = decision === 'no' ? 'Заявка отклонена.' : resolved?.kind === 'chars'
     ? 'Одобрено до ' + maxExtendedInput + ' символов на одну следующую генерацию в течение 24 часов. Вернитесь на сайт.'
     : 'Одобрено. Личный лимит увеличен на 5 на ближайшие 24 часа. Общий лимит сохраняется.'
@@ -102,11 +105,11 @@ async function decide(query) {
   ])
 }
 
-export async function handleUpdate(update) {
-  if (update?.callback_query) return decide(update.callback_query)
+export async function handleUpdate(update, log = {}) {
+  if (update?.callback_query) return decide(update.callback_query, log)
   const msg = update?.message
   if (msg?.chat?.type !== 'private' || msg.chat.id !== msg.from?.id) return
   const match = /^\/start ([\w-]{32})$/.exec(msg.text)
-  if (match) return submit(match[1], msg.chat.id)
+  if (match) return submit(match[1], msg.chat.id, log)
   if (msg.text === '/start') return notify(msg.chat.id, 'Войдите на сайт «Итог» и выберите под квотой дополнительные расшифровки или увеличение лимита символов.')
 }

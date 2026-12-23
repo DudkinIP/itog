@@ -1,5 +1,6 @@
 import { account, saveReport, cachedReport } from '../accounts.js'
 import { rateLimited } from '../protection.js'
+import { requestLog } from '../events.js'
 import { identity, limits, reserveQuota, quotaStatus, settle, maxExtendedInput } from '../quota.js'
 
 import { ProviderError, checkAvailability, prepareRequest, summarize } from '../openai.js'
@@ -10,32 +11,29 @@ function nonempty(value) {
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store')
-  function send(status, data) {
-    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' })
-    res.end(JSON.stringify(data))
-  }
+  const log = requestLog(res, req.method === 'GET' ? 'Проверка квоты' : 'Обработка встречи', req)
+  const send = log.json
   function providerError(error) {
     if (error.retry) res.setHeader('Retry-After', error.retry)
-    console.warn('summary:', error.code, error.status)
+    log.detail = 'OpenAI · ' + error.code
     return send(error.status, { code: error.code, error: error.message })
   }
   if (req.method === 'GET') {
     try {
-      if (await rateLimited(req, res, 'status')) return
+      if (await rateLimited(req, res, 'status', log)) return
       return send(200, await quotaStatus(identity(req, await account(req))))
     } catch {
       return send(503, { error: 'Не удалось проверить лимит.' })
     }
   }
   if (req.method !== 'POST') return send(405, { error: 'Используйте POST.' })
+  try {
+    if (await rateLimited(req, res, 'summary', log)) return
+  } catch { return send(503, { error: 'Не удалось проверить лимит.' }) }
   if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin')
     return send(403, { error: 'Отправьте запрос со страницы приложения.' })
   if (req.headers['content-type']?.split(';')[0] !== 'application/json')
     return send(415, { error: 'Ожидается JSON.' })
-  try {
-    if (await rateLimited(req, res, 'summary')) return
-  } catch { return send(503, { error: 'Не удалось проверить лимит.' }) }
-
   let text
   try {
     let body = req.body
@@ -64,6 +62,7 @@ export default async function handler(req, res) {
     if (length > config.input && (!user || length > (await quotaStatus(identity(req, user))).maxInput))
       return send(413, { error: 'Сократите текст до ' + config.input + ' символов.' })
     const cached = await cachedReport(user, text)
+    log.detail = cached ? 'Из истории' : user ? 'Аккаунт' : 'Гость'
     if (cached) return send(200, cached)
   } catch {
     return send(503, { error: 'История недоступна. Повторите позже.' })
@@ -77,6 +76,7 @@ export default async function handler(req, res) {
     request = prepareRequest(text, config)
     reservation = await reserveQuota(identity(req, user), request.amount, config, length)
     if (reservation.error) {
+      log.detail = reservation.error
       const seconds = Math.ceil(reservation.wait / 1000)
       if (seconds > 0) res.setHeader('Retry-After', seconds)
       return send(reservation.status || 429, { error: reservation.error })
@@ -93,19 +93,21 @@ export default async function handler(req, res) {
       report = await summarize(request, key, meter)
     } finally {
       try { await settle(reservation.id, meter.usage, Boolean(report)) }
-      catch { console.warn('budget: reservation retained') }
+      catch { log.warning = true; log.detail = 'Не удалось обновить резерв' }
     }
     try {
       const saved = await saveReport(req, report, text)
       if (saved) return send(200, saved)
     } catch {
       report.saved = false
+      log.warning = true
+      log.detail = 'Отчёт не сохранён'
     }
-    send(200, report)
+    return send(200, report)
   } catch (error) {
     if (error instanceof ProviderError) return providerError(error)
-    console.warn('summary:', error.name === 'TimeoutError' ? 'timeout' : 'invalid_response')
-    send(502, { error: error.name === 'TimeoutError'
+    log.detail = error.name === 'TimeoutError' ? 'OpenAI · тайм-аут' : 'OpenAI · неверный ответ'
+    return send(502, { error: error.name === 'TimeoutError'
       ? 'Ответ занял слишком много времени. Попробуйте сократить текст.'
       : 'Не удалось получить итоги встречи. Попробуйте ещё раз.' })
   }

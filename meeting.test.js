@@ -296,6 +296,33 @@ test('Email verification, password reset, private history, deletion and logout',
   assert.equal((await request(panel + '?stats', { headers: { cookie: bob } })).status, 403)
   const adminStats = await request(panel + '?stats', { headers: { cookie: alice } })
   assert.equal((await adminStats.json()).monthly.budget, 5)
+  const logs = async () => (await request(panel + '?logs', { headers: { cookie: alice } })).json()
+  assert.equal((await request(panel + '?logs', { headers: { cookie: bob } })).status, 403)
+  assert.equal((await control(bob, 'logging&level=trace')).status, 403)
+  assert.equal((await control(alice, 'logging&level=other')).status, 400)
+  assert.equal((await logs()).level, 'info')
+  assert.equal((await control(alice, 'logging&level=trace')).status, 200)
+  const trace = { 'x-itog': '1', 'sec-fetch-site': 'same-origin', 'x-itog-tab': 'abcdef1234567890',
+    'x-itog-step': '2', 'content-type': 'application/json' }
+  const button = control => request(base + '?click', { method: 'POST', headers: trace, body: JSON.stringify({ control }) })
+  assert.equal((await button('a@example.com')).status, 400)
+  const press = await button('submit')
+  assert.equal(press.status, 204)
+  assert.equal(press.headers.get('x-itog-trace'), '1')
+  await request(base, { headers: trace })
+  const events = (await logs()).events
+  const action = events.find(e => e.id === press.headers.get('x-request-id'))
+  assert.equal(action.detail, 'Подвести итоги')
+  assert.equal(action.level, 'trace')
+  assert.equal(action.step, 2)
+  assert.ok(events.some(e => e.level === 'debug' && e.tab === action.tab))
+  assert.doesNotMatch(JSON.stringify(events), /@example|test-password|itog_sid|changed-password|private@example/)
+  assert.equal((await control(alice, 'logging&level=error')).status, 200)
+  const before = (await logs()).events.length
+  assert.equal((await button('help')).headers.get('x-itog-trace'), null)
+  await profile(bob)
+  assert.equal((await logs()).events.length, before)
+  assert.equal((await control(alice, 'logging&level=info')).status, 200)
   const grant = (cookie, scope, amount, email, id = crypto.randomUUID()) => request(panel + '?mode=grant', {
     method: 'POST', headers: { cookie, 'x-itog': '1', 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
     body: JSON.stringify({ scope, amount, email, id })

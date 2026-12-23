@@ -1,4 +1,32 @@
 const $ = selector => document.querySelector(selector)
+let traceTab
+let traceStep = 0
+async function appFetch(path, options) {
+  if (traceTab) options.headers = { ...options.headers, 'X-Itog-Tab': traceTab, 'X-Itog-Step': String(traceStep) }
+  const response = await fetch(path, options)
+  if (response.headers.get('X-Request-Id')) {
+    if (response.headers.get('X-Itog-Trace') === '1') {
+      traceTab ??= crypto.randomUUID().replaceAll('-', '').slice(0, 16)
+    } else {
+      traceTab = undefined
+      traceStep = 0
+    }
+    $('#traceNotice').hidden = !traceTab
+    $('#traceNotice').textContent = traceTab ? 'Включена диагностика нажатий кнопок. ID вкладки ' + traceTab : ''
+  }
+  return response
+}
+document.addEventListener?.('click', event => {
+  if (!traceTab || !event.isTrusted) return
+  const button = event.target.closest('button, #adminLink, #botLink')
+  const control = button?.dataset.control || button?.id
+  if (!control || !/^[a-zA-Z]{2,20}$/.test(control)) return
+  traceStep++
+  appFetch('/api/account?click', {
+    method: 'POST', keepalive: true, headers: { 'X-Itog': '1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ control })
+  }).catch(() => {})
+}, true)
 const input = $('#text')
 const submit = $('#submit')
 const example = 'Договорились выпустить первую версию в пятницу. Аня подготовит макет, Борис проверит форму.'
@@ -119,7 +147,7 @@ $('form').onsubmit = async event => {
   show('#loading')
   let message = 'Не удалось получить ответ. Проверьте соединение и повторите запрос.'
   try {
-    const response = await fetch('/api/summary', {
+    const response = await appFetch('/api/summary', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text }), signal: AbortSignal.timeout(55000)
     })
@@ -193,7 +221,7 @@ async function refreshQuota() {
   clearTimeout(quotaTimer)
   const output = $('#quota')
   try {
-    const response = await fetch('/api/summary', { cache: 'no-store', signal: AbortSignal.timeout(6000) })
+    const response = await appFetch('/api/summary', { cache: 'no-store', signal: AbortSignal.timeout(6000) })
     if (!response.ok) throw Error()
     const { remaining, limit, nextAt, cooldownMs, maxInput: cap, personalRemaining, personalLimit,
       personalNextAt, budgetFull, enabled, extendedUntil, canExtend, loginRequired } = await response.json()

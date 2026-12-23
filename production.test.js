@@ -7,7 +7,7 @@ import { join } from 'node:path'
 test('API modules can start without the public folder or local server', t => {
   const dir = mkdtempSync(join(tmpdir(), 'itog-functions-'))
   t.after(() => rmSync(dir, { recursive: true }))
-  for (const file of ['package.json', 'api', 'accounts.js', 'protection.js', 'telegram.js', 'storage.js', 'quota.js', 'ledger.js', 'openai.js']) {
+  for (const file of ['package.json', 'api', 'accounts.js', 'events.js', 'protection.js', 'telegram.js', 'storage.js', 'quota.js', 'ledger.js', 'openai.js']) {
     cpSync(file, join(dir, file), { recursive: true })
   }
   execFileSync(process.execPath, ['--input-type=module', '-e', `
@@ -32,7 +32,9 @@ test('Vercel handlers start and read Redis without loading SQLite', () => {
     globalThis.fetch = async (url, options) => {
       assert.equal(url, 'https://redis.invalid')
       const [command, key, , , before, after] = JSON.parse(options.body)
+      if (command === 'GET' && key === 'itog:log-level') return Response.json({ result: null })
       commands.push(command)
+      if (command === 'EVAL' && key.includes('ZADD')) return Response.json({ result: 1 })
       if (command === 'EVAL' && key.includes('INCR')) return Response.json({ result: 1 })
       if (command === 'EVAL') {
         assert.equal(before, data ?? '')
@@ -61,7 +63,7 @@ test('Vercel handlers start and read Redis without loading SQLite', () => {
       })
       assert.equal(result.status, 429)
       assert.ok(Number(result.headers.get('retry-after')) > 0)
-      assert.deepEqual(commands.slice(5), ['EVAL', 'GET', 'GET', 'ZRANGEBYSCORE', 'EVAL'])
+      assert.deepEqual(commands.slice(5), ['EVAL', 'GET', 'GET', 'ZRANGEBYSCORE', 'EVAL', 'EVAL'])
     } finally { server.close() }
   `
   execFileSync(process.execPath, ['--no-experimental-sqlite', '--input-type=module', '-e', script], {
