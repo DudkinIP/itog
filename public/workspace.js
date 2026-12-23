@@ -200,11 +200,16 @@ document.ondrop = event => {
 
 function ask(message, action = 'Продолжить') {
   const dialog = $('#question')
-  dialog.returnValue = 'cancel'
   $('#questionText').textContent = message
   $('#accept').textContent = action
   return new Promise(resolve => {
-    dialog.onclose = () => resolve(dialog.returnValue === 'yes')
+    // A previous close event may still be queued when the next file is dropped.
+    dialog.onsubmit = event => {
+      event.preventDefault()
+      dialog.close()
+      resolve(event.submitter?.value === 'yes')
+    }
+    dialog.oncancel = () => resolve(false)
     dialog.showModal()
   })
 }
