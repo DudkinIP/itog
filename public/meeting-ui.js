@@ -31,6 +31,7 @@ const input = $('#text')
 const submit = $('#submit')
 const example = 'Договорились выпустить первую версию в пятницу. Аня подготовит макет, Борис проверит форму.'
 let maxInput = 20000
+let maxFileSize = 10_000_000
 const inputLimit = () => maxInput.toLocaleString('ru')
 let report = ''
 let current = null
@@ -223,11 +224,12 @@ async function refreshQuota() {
   try {
     const response = await appFetch('/api/summary', { cache: 'no-store', signal: AbortSignal.timeout(6000) })
     if (!response.ok) throw Error()
-    const { remaining, limit, nextAt, cooldownMs, maxInput: cap, personalRemaining, personalLimit,
+    const { remaining, limit, nextAt, cooldownMs, maxInput: cap, maxFileSize: fileCap, personalRemaining, personalLimit,
       personalNextAt, budgetFull, enabled, extendedUntil, canExtend, loginRequired } = await response.json()
     if (request !== quotaRequest) return
     if (cooldownMs && remaining) countdown(cooldownMs)
     if (cap != null) maxInput = cap
+    if (fileCap != null) maxFileSize = fileCap
     $('#moreChars').hidden = !canExtend
     $('#extendedInput').hidden = !extendedUntil
     if (extendedUntil) {

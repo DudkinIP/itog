@@ -21,7 +21,10 @@ export default async function handler(req, res) {
   if (req.method === 'GET') {
     try {
       if (await rateLimited(req, res, 'status', log)) return
-      return send(200, await quotaStatus(identity(req, await account(req))))
+      return send(200, {
+        ...await quotaStatus(identity(req, await account(req))),
+        maxFileSize: Number(process.env.MAX_FILE_SIZE || 10_000_000)
+      })
     } catch {
       return send(503, { error: 'Не удалось проверить лимит.' })
     }

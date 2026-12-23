@@ -15,14 +15,23 @@ async function setup() {
   const url = new URL(process.argv[2])
   if (url.protocol !== 'https:' || url.username || url.password || botName()?.toLowerCase() !== bot.username.toLowerCase())
     throw Error()
+  const endpoint = url.origin + '/api/telegram'
+  const probe = await fetch(endpoint, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(8000) })
+  if (probe.status !== 403) {
+    console.error('Обработчик Telegram не готов. HTTP ' + probe.status + '. Проверьте адрес, деплой и переменные окружения.')
+    process.exitCode = 1
+    return
+  }
   await telegram('setWebhook', {
-    url: url.origin + '/api/telegram', secret_token: process.env.TELEGRAM_WEBHOOK_SECRET,
+    url: endpoint, secret_token: process.env.TELEGRAM_WEBHOOK_SECRET,
     allowed_updates: ['message', 'callback_query']
   })
-  console.log('Webhook подключён к ' + url.origin + '/api/telegram')
+  const info = await telegram('getWebhookInfo', {})
+  if (info.url !== endpoint) throw Error()
+  console.log('Webhook подключён к ' + endpoint)
 }
 
-setup().catch(() => {
+await setup().catch(() => {
   console.error('Проверьте настройки Telegram, URL и соединение. Получение ID доступно до установки webhook.')
   process.exitCode = 1
 })
