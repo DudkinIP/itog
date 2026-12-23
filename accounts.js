@@ -1,4 +1,5 @@
 import { store } from './storage.js'
+import { botName, createTicket } from './telegram.js'
 import { randomBytes, createHash, scrypt, randomInt, timingSafeEqual } from 'node:crypto'
 
 import { promisify } from 'node:util'
@@ -109,6 +110,12 @@ async function sendCode(email, code) {
   return message
 }
 
+function accountInfo(user) {
+  const info = { name: user?.name || null, admin: isAdmin(user) }
+  if (user && botName()) info.quotaTelegram = botName()
+  return info
+}
+
 export async function handleAccount(req, res) {
   res.setHeader('Cache-Control', 'no-store')
   const query = new URL(req.url, 'http://localhost').searchParams
@@ -121,7 +128,7 @@ export async function handleAccount(req, res) {
   try {
     if (req.method === 'GET') {
       const user = await account(req)
-      if (!query.has('history')) return send(200, { name: user?.name || null, admin: isAdmin(user) })
+      if (!query.has('history')) return send(200, accountInfo(user))
       if (!user) return fail(401, 'Войдите снова.')
       return send(200, (await store('list', user.key)).map(view))
     }
@@ -156,6 +163,14 @@ export async function handleAccount(req, res) {
       return send(200, {})
     }
     if (req.method !== 'POST') return fail(405, 'Используйте POST.')
+    if (query.has('quota')) {
+      const user = await account(req)
+      if (!user) return fail(401, 'Войдите снова.')
+      if (!botName()) return fail(503, 'Бот пока недоступен.')
+      const ticket = await createTicket(user)
+      if (!ticket) return fail(429, 'Слишком много ссылок. Попробуйте через 10 минут.')
+      return send(200, { ticket })
+    }
     if (query.has('logout')) {
       const sid = cookie(req, 'itog_sid')
       if (sid) await store('del', 'session:' + digest(sid))
@@ -211,7 +226,7 @@ export async function handleAccount(req, res) {
     const sid = random()
     await store('set', 'session:' + digest(sid), JSON.stringify({ name: email, id, version: user.version }))
     setCookie(sid, ttl)
-    send(200, { name: email, admin: isAdmin({ name: email }) })
+    send(200, accountInfo({ name: email }))
   } catch {
     fail(503, query.has('code') ? 'Не удалось проверить лимит отправки. Письмо не отправлено.' : 'Сервис временно недоступен.')
   }

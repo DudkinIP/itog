@@ -51,7 +51,8 @@ const total = entries => entries.reduce((sum, e) => sum + e.amount, 0)
 function status(state, who, now, config) {
   const { daily, monthly } = windows(state, now)
   const own = daily.filter(e => e.who === who)
-  const personalLimit = who.startsWith('user:') ? config.user : config.guest
+  const bonus = state.requests?.some(r => r.who === who && r.decision === 'yes' && r.until > now)
+  const personalLimit = who.startsWith('user:') ? config.user + (bonus ? 5 : 0) : config.guest
   const remaining = Math.max(0, config.global - daily.length)
   const personalRemaining = Math.max(0, personalLimit - own.length)
   return {

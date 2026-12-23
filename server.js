@@ -1,4 +1,5 @@
 import admin from './api/admin.js'
+import telegram from './api/telegram.js'
 import health from './api/health.js'
 import config from './vercel.json' with { type: 'json' }
 import account from './api/account.js'
@@ -21,6 +22,7 @@ export const server = createServer(async (req, res) => {
   if (path === '/admin' || path === '/api/admin') return admin(req, res)
   if (path === '/api/health') return health(req, res)
   if (path === '/api/account') return account(req, res)
+  if (path === '/api/telegram') return telegram(req, res)
   if (path === '/api/summary') return handler(req, res)
   if (!pages.has(path)) return res.writeHead(404).end()
   const file = path === '/' ? '/index.html' : path

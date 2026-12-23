@@ -157,7 +157,9 @@ test('Email verification, password reset, private history, deletion and logout',
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   const origin = 'http://127.0.0.1:' + server.address().port
   const base = origin + '/api/account'
-  process.env = { RESEND_API_KEY: 'test', MAIL_FROM: 'test@example.com' }
+  process.env = { RESEND_API_KEY: 'test', MAIL_FROM: 'test@example.com',
+    TELEGRAM_BOT_TOKEN: 'test', TELEGRAM_BOT_USERNAME: '@itog_meeting_app',
+    TELEGRAM_ADMIN_ID: '123', TELEGRAM_WEBHOOK_SECRET: 's'.repeat(32) }
   process.chdir(dir)
   t.after(() => {
     server.close()
@@ -167,8 +169,13 @@ test('Email verification, password reset, private history, deletion and logout',
   })
   let code
   let now = Date.now()
+  const messages = []
   t.mock.method(Date, 'now', () => now)
   t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.startsWith('https://api.telegram.org/bottest/')) {
+      messages.push(JSON.parse(options.body))
+      return Response.json({ ok: true })
+    }
     assert.equal(url, 'https://api.resend.com/emails')
     if (JSON.parse(options.body).to[0] === 'blocked@example.com') {
       return Response.json({ message: 'You can only send testing emails to your own email address (private@example.com).' }, { status: 403 })
@@ -185,6 +192,7 @@ test('Email verification, password reset, private history, deletion and logout',
     assert.equal((await post('code', email)).status, 429)
     const result = await post('confirm', email, password, code)
     assert.equal(result.status, 200)
+    assert.equal((await result.json()).quotaTelegram, 'itog_meeting_app')
     assert.equal((await post('confirm', email, password, code)).status, 400)
     return result.headers.get('set-cookie').split(';')[0]
   }
@@ -195,9 +203,39 @@ test('Email verification, password reset, private history, deletion and logout',
   assert.doesNotMatch(denial.error, /private@example/)
   const email = 'alice@example.com'
   const first = await register(email, 'test-password-1')
+  const profile = async cookie => (await request(base, { headers: { cookie } })).json()
+  assert.equal((await profile('')).quotaTelegram, undefined)
+  assert.equal((await profile(first)).quotaTelegram, 'itog_meeting_app')
+  const link = cookie => request(base + '?quota', { method: 'POST', headers: { cookie, 'x-itog': '1' } })
+  assert.equal((await link('')).status, 401)
+  const { ticket } = await (await link(first)).json()
+  assert.match(ticket, /^[\w-]{32}$/)
+  const webhook = (update, secret = process.env.TELEGRAM_WEBHOOK_SECRET) => request(origin + '/api/telegram', {
+    method: 'POST', headers: { 'x-telegram-bot-api-secret-token': secret }, body: JSON.stringify(update)
+  })
+  const start = { message: { from: { id: 45 }, chat: { id: 45, type: 'private' }, text: '/start ' + ticket } }
+  assert.equal((await webhook(start, 'wrong')).status, 403)
+  assert.equal((await webhook(start)).status, 200)
+  assert.equal(messages[0].chat_id, '123')
+  assert.ok(messages[0].text.includes(email))
+  await webhook(start)
+  assert.equal(messages.filter(m => m.chat_id === '123').length, 1)
+  const click = id => webhook({ callback_query: { id: 'query', from: { id },
+    message: { chat: { id: 123 }, text: 'request', message_id: 1 },
+    data: messages[0].reply_markup.inline_keyboard[0][0].callback_data } })
+  const quota = async () => (await (await request(origin + '/api/summary', { headers: { cookie: first } })).json()).personalLimit
+  await click(45)
+  assert.equal(await quota(), 5)
+  await click(123)
+  await click(123)
+  assert.equal(await quota(), 10)
+  assert.equal(messages.filter(m => m.chat_id === 45 && m.text.startsWith('Одобрено')).length, 1)
+  now += 86400001
+  assert.equal(await quota(), 5)
   const bob = await register('bob@example.com', 'test-password-2')
   now += 61000
   await register(email, 'changed-password')
+  assert.equal((await profile(first)).quotaTelegram, undefined)
   assert.equal((await post('login', email, 'test-password-1')).status, 401)
   const login = await post('login', email, 'changed-password')
   assert.equal(login.status, 200)

@@ -9,7 +9,21 @@ async function api(query = '', method = 'GET', data) {
   return result
 }
 
-function displayUser({ name, admin }) {
+function displayUser({ name, admin, quotaTelegram }) {
+  const request = $('#requestQuota')
+  request.hidden = !name || !quotaTelegram
+  const open = $('#openTelegram')
+  open.onclick = request.hidden ? null : async () => {
+    open.disabled = true
+    try {
+      const { ticket } = await api('?quota', 'POST')
+      $('#botLink').href = 'https://t.me/' + quotaTelegram + '?start=' + ticket
+      $('#botLink').hidden = false
+      open.textContent = 'Обновить ссылку'
+    } catch (error) {
+      notice.textContent = error.message
+    } finally { open.disabled = false }
+  }
   $('#adminLink').hidden = !admin
   $('#login').hidden = !!name
   $('#history').hidden = $('#logout').hidden = !name

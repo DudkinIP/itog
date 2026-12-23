@@ -92,6 +92,9 @@ nav strong{margin-right:auto}
 #quota{margin-top:16px;text-align:center;font-size:14px;font-weight:600}
 #quota small{font-weight:400;color:#514954}
 #quota.exhausted{color:#982333}
+#requestQuota{text-align:center;margin-top:8px}
+#botLink{color:inherit;margin:0 8px;font-weight:600}
+#requestQuota small{display:block;font-size:13px}
 main form.drag{outline:4px dashed #8756eb;outline-offset:-10px}
 #meetingTitle{font-size:26px;line-height:1.2}
 .tools{flex-wrap:wrap;margin:15px 0 24px}

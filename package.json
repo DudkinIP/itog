@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "setup:telegram": "node --env-file-if-exists=.env checks/telegram.mjs",
     "check:mail": "node --env-file-if-exists=.env checks/mail.mjs",
     "dev": "node --watch --env-file-if-exists=.env server.js",
     "start": "node --env-file-if-exists=.env server.js",

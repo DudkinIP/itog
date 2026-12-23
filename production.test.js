@@ -7,12 +7,12 @@ import { join } from 'node:path'
 test('API modules can start without the public folder or local server', t => {
   const dir = mkdtempSync(join(tmpdir(), 'itog-functions-'))
   t.after(() => rmSync(dir, { recursive: true }))
-  for (const file of ['package.json', 'api', 'accounts.js', 'storage.js', 'quota.js', 'ledger.js', 'openai.js']) {
+  for (const file of ['package.json', 'api', 'accounts.js', 'telegram.js', 'storage.js', 'quota.js', 'ledger.js', 'openai.js']) {
     cpSync(file, join(dir, file), { recursive: true })
   }
   execFileSync(process.execPath, ['--input-type=module', '-e', `
     import assert from 'node:assert/strict'
-    for (const name of ['account', 'admin', 'health', 'summary']) {
+    for (const name of ['account', 'admin', 'health', 'summary', 'telegram']) {
       const handler = await import('./api/' + name + '.js')
       assert.equal(typeof handler.default, 'function')
     }
