@@ -196,7 +196,7 @@ async function refreshQuota() {
     const response = await fetch('/api/summary', { cache: 'no-store', signal: AbortSignal.timeout(6000) })
     if (!response.ok) throw Error()
     const { remaining, limit, nextAt, cooldownMs, maxInput: cap, personalRemaining, personalLimit,
-      personalNextAt, budgetFull, enabled, extendedUntil, canExtend } = await response.json()
+      personalNextAt, budgetFull, enabled, extendedUntil, canExtend, loginRequired } = await response.json()
     if (request !== quotaRequest) return
     if (cooldownMs && remaining) countdown(cooldownMs)
     if (cap != null) maxInput = cap
@@ -208,9 +208,10 @@ async function refreshQuota() {
       if ($('#botLink').dataset.kind === 'chars') $('#botLink').hidden = true
     }
     $('#count').textContent = input.value.length.toLocaleString('ru') + ' / ' + inputLimit()
-    const unavailable = enabled === false || budgetFull
+    const unavailable = enabled === false || budgetFull || loginRequired
     output.classList.toggle('exhausted', unavailable || remaining === 0 || personalRemaining === 0)
-    output.textContent = enabled === false ? 'Генерация отключена владельцем' : budgetFull ? 'Бюджет исчерпан' :
+    output.textContent = loginRequired ? 'Гостевой доступ приостановлен. Войдите в аккаунт.' :
+      enabled === false ? 'Генерация отключена владельцем' : budgetFull ? 'Бюджет исчерпан' :
       'Ваша квота: ' + personalRemaining + ' из ' + personalLimit + ' · Общая: ' + remaining + ' из ' + limit
     if (nextAt) {
       const note = document.createElement('small')

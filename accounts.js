@@ -1,5 +1,6 @@
 import { store } from './storage.js'
 import { botName, createTicket } from './telegram.js'
+import { rateLimited, alertAdmin, checkTurnstile } from './protection.js'
 import { randomBytes, createHash, scrypt, randomInt, timingSafeEqual } from 'node:crypto'
 
 import { promisify } from 'node:util'
@@ -117,6 +118,7 @@ async function sendCode(email, code) {
 
 function accountInfo(user) {
   const info = { name: user?.name || null, admin: isAdmin(user) }
+  if (process.env.TURNSTILE_SITE_KEY?.trim()) info.turnstileSiteKey = process.env.TURNSTILE_SITE_KEY.trim()
   if (user && botName()) info.quotaTelegram = botName()
   return info
 }
@@ -131,6 +133,7 @@ export async function handleAccount(req, res) {
   const setCookie = (sid, age) => res.setHeader('Set-Cookie',
     'itog_sid=' + sid + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + age + (secure ? '; Secure' : ''))
   try {
+    if (await rateLimited(req, res, 'account')) return
     if (req.method === 'GET') {
       const user = await account(req)
       if (!query.has('history')) return send(200, accountInfo(user))
@@ -183,17 +186,24 @@ export async function handleAccount(req, res) {
       return send(200, {})
     }
     let data
-    try { data = await body(req) } catch { return fail(400, 'Проверьте данные.') }
+    try { data = await body(req, query.has('code') ? 4096 : 2048) } catch { return fail(400, 'Проверьте данные.') }
     const email = typeof data?.email === 'string' ? data.email.trim().toLowerCase() : ''
     if (email.length > 254 || !/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(email))
       return fail(400, 'Проверьте адрес почты.')
     const id = digest(email)
     if (query.has('code')) {
+      if (await rateLimited(req, res, 'mail')) return
+      try {
+        if (!await checkTurnstile(data['cf-turnstile-response']))
+          return fail(403, 'Пройдите проверку перед отправкой кода.')
+      } catch { return fail(503, 'Проверка Cloudflare недоступна. Попробуйте позже.') }
       if (!process.env.RESEND_API_KEY?.trim() || !process.env.MAIL_FROM?.trim())
         return fail(503, 'Отправка писем ещё не настроена. Пока доступен гостевой режим.')
       if (await store('count', 'mail:' + id, null, 60) > 1)
         return fail(429, 'Повторный код можно запросить через минуту.')
-      if (await store('count', 'mail:total', null, 3600) > 20) return limited()
+      const sent = await store('count', 'mail:total', null, 3600)
+      if (sent === 21) await alertAdmin('Исчерпан часовой лимит отправки писем.')
+      if (sent > 20) return limited()
       const code = String(randomInt(10000000, 100000000))
       try {
         const error = await sendCode(email, code)
@@ -209,6 +219,7 @@ export async function handleAccount(req, res) {
       }
       return send(200, {})
     }
+    if (await rateLimited(req, res, 'signin')) return
     const { password, code } = data
     if (typeof password !== 'string' || password.length < 12 || password.length > 128)
       return fail(400, 'Пароль должен содержать от 12 до 128 символов.')

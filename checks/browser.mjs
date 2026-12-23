@@ -7,6 +7,34 @@ const browser = await chromium.launch()
 try {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   const origin = 'http://127.0.0.1:' + server.address().port
+  const signup = await browser.newPage()
+  signup.setDefaultTimeout(5000)
+  await signup.route('https://challenges.cloudflare.com/**', route => route.fulfill({
+    contentType: 'application/javascript', body: `window.turnstile = {
+      render(box, options) {
+        const field = document.createElement('input')
+        field.name = 'cf-turnstile-response'
+        field.value = options.action
+        box.append(field)
+        return 'widget'
+      },
+      remove() { document.querySelector('#turnstile').replaceChildren() }
+    }`
+  }))
+  await signup.route('**/api/account*', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { turnstileSiteKey: 'example' } })
+    assert.equal(route.request().postDataJSON()['cf-turnstile-response'], 'email_code')
+    return route.fulfill({ json: {} })
+  })
+  await signup.goto(origin)
+  await signup.click('#login')
+  await signup.click('#register')
+  await signup.waitForSelector('#turnstile input')
+  await signup.fill('#credentials input[name=email]', 'test@example.com')
+  await signup.click('#authGo')
+  await signup.waitForSelector('#codeField')
+  assert.equal(await signup.isVisible('#turnstile'), false)
+  await signup.close()
   for (const width of [390, 1280]) {
     const page = await browser.newPage({ viewport: { width, height: 900 } })
     page.setDefaultTimeout(5000)

@@ -7,7 +7,7 @@ import { join } from 'node:path'
 test('API modules can start without the public folder or local server', t => {
   const dir = mkdtempSync(join(tmpdir(), 'itog-functions-'))
   t.after(() => rmSync(dir, { recursive: true }))
-  for (const file of ['package.json', 'api', 'accounts.js', 'telegram.js', 'storage.js', 'quota.js', 'ledger.js', 'openai.js']) {
+  for (const file of ['package.json', 'api', 'accounts.js', 'protection.js', 'telegram.js', 'storage.js', 'quota.js', 'ledger.js', 'openai.js']) {
     cpSync(file, join(dir, file), { recursive: true })
   }
   execFileSync(process.execPath, ['--input-type=module', '-e', `
@@ -33,6 +33,7 @@ test('Vercel handlers start and read Redis without loading SQLite', () => {
       assert.equal(url, 'https://redis.invalid')
       const [command, key, , , before, after] = JSON.parse(options.body)
       commands.push(command)
+      if (command === 'EVAL' && key.includes('INCR')) return Response.json({ result: 1 })
       if (command === 'EVAL') {
         assert.equal(before, data ?? '')
         data = after
@@ -48,7 +49,7 @@ test('Vercel handlers start and read Redis without loading SQLite', () => {
       assert.equal((await quota.json()).remaining, 9)
       const user = await request(base + 'account', { headers: { cookie: 'itog_sid=test' } })
       assert.deepEqual(await user.json(), { name: null, admin: false })
-      assert.deepEqual(commands, ['GET', 'ZRANGEBYSCORE', 'GET'])
+      assert.deepEqual(commands, ['EVAL', 'GET', 'ZRANGEBYSCORE', 'EVAL', 'GET'])
       process.env.KV_REST_API_URL = ' https://redis.invalid '
       process.env.KV_REST_API_TOKEN = 'test'
       delete process.env.UPSTASH_REDIS_REST_URL
@@ -60,7 +61,7 @@ test('Vercel handlers start and read Redis without loading SQLite', () => {
       })
       assert.equal(result.status, 429)
       assert.ok(Number(result.headers.get('retry-after')) > 0)
-      assert.deepEqual(commands.slice(3), ['GET', 'GET', 'ZRANGEBYSCORE', 'EVAL'])
+      assert.deepEqual(commands.slice(5), ['EVAL', 'GET', 'GET', 'ZRANGEBYSCORE', 'EVAL'])
     } finally { server.close() }
   `
   execFileSync(process.execPath, ['--no-experimental-sqlite', '--input-type=module', '-e', script], {

@@ -9,7 +9,9 @@ async function api(query = '', method = 'GET', data) {
   return result
 }
 
-function displayUser({ name, admin, quotaTelegram }) {
+let siteKey, widget
+function displayUser({ name, admin, quotaTelegram, turnstileSiteKey }) {
+  siteKey = turnstileSiteKey
   const request = $('#requestQuota')
   request.hidden = !name || !quotaTelegram
   const quota = $('#openTelegram')
@@ -42,6 +44,23 @@ const auth = $('#auth')
 const credentials = $('#credentials')
 const fields = credentials.elements
 let mode
+function challenge() {
+  const container = $('#turnstile')
+  if (widget !== undefined) window.turnstile.remove(widget)
+  widget = undefined
+  container.hidden = mode !== 'code' || !siteKey
+  if (container.hidden) return
+  const render = () => {
+    if (mode !== 'code' || !auth.open || widget !== undefined) return
+    widget = window.turnstile.render(container, { sitekey: siteKey, action: 'email_code', size: 'flexible' })
+  }
+  if (window.turnstile) return render()
+  const script = document.createElement('script')
+  script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+  script.onload = render
+  script.onerror = () => { $('#authMsg').textContent = 'Не удалось загрузить проверку Cloudflare. Откройте форму ещё раз.' }
+  document.head.append(script)
+}
 function switchMode(next, reset = false) {
   mode = next
   $('#authMsg').textContent = ''
@@ -57,6 +76,7 @@ function switchMode(next, reset = false) {
   fields.code.required = next === 'confirm'
   $('#register').hidden = $('#forgot').hidden = next !== 'login'
   $('#backLogin').hidden = next === 'login'
+  challenge()
 }
 $('#login').onclick = () => { switchMode('login'); auth.showModal() }
 $('#cancelAuth').onclick = () => auth.close()
@@ -68,6 +88,10 @@ $('#resend').onclick = () => switchMode('code')
 credentials.onsubmit = async event => {
   event.preventDefault()
   const data = Object.fromEntries(new FormData(credentials))
+  if (mode === 'code' && siteKey && !data['cf-turnstile-response']) {
+    $('#authMsg').textContent = 'Дождитесь проверки Cloudflare.'
+    return
+  }
   const buttons = auth.querySelectorAll('button')
   buttons.forEach(button => button.disabled = true)
   fields.email.readOnly = true
@@ -85,6 +109,7 @@ credentials.onsubmit = async event => {
     }
   } catch (error) {
     $('#authMsg').textContent = error.message
+    if (widget !== undefined) window.turnstile.reset(widget)
   } finally {
     fields.email.readOnly = mode === 'confirm'
     buttons.forEach(button => button.disabled = false)

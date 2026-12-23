@@ -1,5 +1,6 @@
 import { account, isAdmin, body, registeredIdentity } from '../accounts.js'
 import { dashboard, grantQuota } from '../quota.js'
+import { rateLimited } from '../protection.js'
 
 const page = `<!doctype html>
 <html lang="ru"><head>
@@ -14,6 +15,9 @@ const page = `<!doctype html>
 <p id="state" role="status">Загружаем статистику…</p>
 <button id="toggle" disabled>Управление генерацией</button>
 <button id="refresh">Обновить</button>
+<h2>Гостевой доступ</h2>
+<p id="guestState" role="status"></p>
+<button id="guests" disabled>Управление гостевым доступом</button>
 <form id="grant" method="post">
 <h2>Добавить запросы на 24 часа</h2>
 <p>Каждый запрос расходует и личную, и общую квоту. Денежный бюджет не изменится.</p>
@@ -35,6 +39,7 @@ export default async function admin(req, res) {
   res.setHeader('Cache-Control', 'private, no-store')
   const json = (status, data) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(data))
   try {
+    if (await rateLimited(req, res, 'admin')) return
     const user = await account(req)
     if (!isAdmin(user)) return json(403, { error: 'Доступ только для администратора. Войдите на главной странице.' })
     const params = new URL(req.url, 'https://localhost').searchParams
@@ -45,6 +50,8 @@ export default async function admin(req, res) {
     if (req.method !== 'POST') return json(405, {})
     if (req.headers['x-itog'] !== '1' || req.headers['sec-fetch-site'] !== 'same-origin') return json(403, {})
     const mode = params.get('mode')
+    if (mode === 'guests-off' || mode === 'guests-on')
+      return json(200, await dashboard(undefined, mode === 'guests-on'))
     if (mode === 'grant') {
       let data
       try { data = await body(req) } catch { return json(400, { error: 'Некорректный запрос.' }) }

@@ -84,6 +84,7 @@ function status(state, who, now, config) {
   const personalRemaining = Math.max(0, personalLimit - own.length)
   return {
     limit, remaining, personalLimit, personalRemaining,
+    ...(state.guests === false && who.startsWith('guest:') ? { loginRequired: true } : {}),
     maxInput: extended ? maxExtendedInput : config.input, extendedUntil: extended?.until,
     canExtend: who.startsWith('user:') ? config.input > 0 && config.input < maxExtendedInput && !extended : undefined,
     enabled: state.enabled,
@@ -103,6 +104,7 @@ export function reserveQuota(who, amount, config, length = 0) {
   return ledger(state => {
     const now = Date.now()
     const info = status(state, who, now, config)
+    if (info.loginRequired) return { status: 401, error: 'Гостевой доступ приостановлен. Войдите в аккаунт.' }
     if (length > info.maxInput)
       return { status: 413, error: 'Сократите текст до ' + info.maxInput + ' символов.' }
     const { daily, monthly } = windows(state, now)
@@ -142,9 +144,10 @@ export function settle(id, usage, success) {
   })
 }
 
-export function dashboard(enabled) {
+export function dashboard(enabled, guests) {
   return ledger(state => {
     if (typeof enabled === 'boolean') state.enabled = enabled
+    if (typeof guests === 'boolean') state.guests = guests
     const config = limits()
     const now = Date.now()
     const { daily, monthly } = windows(state, now)
@@ -155,7 +158,8 @@ export function dashboard(enabled) {
         reserved: reserved / dollar, budget: cap / dollar, available: Math.max(0, cap - total(rows)) / dollar }
     }
     return {
-      enabled: state.enabled, daily: stats(daily, config.daily), monthly: stats(monthly, config.monthly),
+      enabled: state.enabled, guests: state.guests !== false,
+      daily: stats(daily, config.daily), monthly: stats(monthly, config.monthly),
       pending: requests.filter(r => !r.decision).length,
       bonuses: new Set([...requests.filter(r => r.decision === 'yes' && !r.used), ...state.grants]
         .map(r => r.who).filter(Boolean)).size,
@@ -163,5 +167,5 @@ export function dashboard(enabled) {
       users: new Set(monthly.filter(e => e.who?.startsWith('user:')).map(e => e.who)).size,
       tokens: monthly.reduce((sum, e) => sum + (e.tokens || 0), 0)
     }
-  }, enabled === undefined)
+  }, enabled === undefined && guests === undefined)
 }

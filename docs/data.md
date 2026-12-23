@@ -56,6 +56,7 @@ erDiagram
     BUDGET {
         int id PK
         boolean enabled
+        boolean guests
         json entries
         json requests
         json grants

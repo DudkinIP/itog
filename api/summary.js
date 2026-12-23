@@ -1,4 +1,5 @@
 import { account, saveReport, cachedReport } from '../accounts.js'
+import { rateLimited } from '../protection.js'
 import { identity, limits, reserveQuota, quotaStatus, settle, maxExtendedInput } from '../quota.js'
 
 import { ProviderError, checkAvailability, prepareRequest, summarize } from '../openai.js'
@@ -20,6 +21,7 @@ export default async function handler(req, res) {
   }
   if (req.method === 'GET') {
     try {
+      if (await rateLimited(req, res, 'status')) return
       return send(200, await quotaStatus(identity(req, await account(req))))
     } catch {
       return send(503, { error: 'Не удалось проверить лимит.' })
@@ -30,6 +32,9 @@ export default async function handler(req, res) {
     return send(403, { error: 'Отправьте запрос со страницы приложения.' })
   if (req.headers['content-type']?.split(';')[0] !== 'application/json')
     return send(415, { error: 'Ожидается JSON.' })
+  try {
+    if (await rateLimited(req, res, 'summary')) return
+  } catch { return send(503, { error: 'Не удалось проверить лимит.' }) }
 
   let text
   try {

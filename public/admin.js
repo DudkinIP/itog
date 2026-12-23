@@ -8,6 +8,9 @@ const result = document.querySelector('#grantResult')
 const { scope, email, amount } = grant.elements
 const usd = value => '$' + value.toFixed(5)
 let enabled
+const guests = document.querySelector('#guests')
+const guestState = document.querySelector('#guestState')
+let allowGuests
 
 function card(label, value, note) {
   const box = document.createElement('div')
@@ -30,7 +33,7 @@ function spending(label, stats) {
 }
 
 async function load(mode) {
-  toggle.disabled = refresh.disabled = addQuota.disabled = true
+  guests.disabled = toggle.disabled = refresh.disabled = addQuota.disabled = true
   try {
     const response = await fetch('/api/admin?' + (mode ? 'mode=' + mode : 'stats'), {
       method: mode ? 'POST' : 'GET', headers: { 'X-Itog': '1' }, cache: 'no-store'
@@ -48,15 +51,21 @@ async function load(mode) {
       card('Осталось запросов', Math.max(0, data.limit - data.daily.requests), 'Общая квота за 24 часа без учёта бюджета')
     )
     enabled = data.enabled
+    allowGuests = data.guests
+    guestState.textContent = allowGuests ? 'Гости могут обрабатывать встречи.' : 'Обработка встреч доступна только после входа.'
+    guests.textContent = allowGuests ? 'Отключить гостевой доступ' : 'Разрешить гостевой доступ'
+    guests.disabled = false
     state.textContent = enabled ? 'Генерация включена' : 'Новые обращения к модели отключены'
     toggle.textContent = enabled ? 'Отключить генерацию' : 'Включить генерацию'
     toggle.disabled = addQuota.disabled = false
   } catch (error) {
     metrics.replaceChildren()
+    guestState.textContent = ''
     state.textContent = error.message
   } finally { refresh.disabled = false }
 }
 toggle.onclick = () => load(enabled ? 'disable' : 'enable')
+guests.onclick = () => load(allowGuests ? 'guests-off' : 'guests-on')
 refresh.onclick = () => load()
 scope.onchange = () => {
   email.required = scope.value !== 'global'
@@ -70,7 +79,7 @@ grant.onsubmit = async event => {
   const data = { scope: scope.value, amount: amount.valueAsNumber, email: email.disabled ? '' : email.value.trim() }
   const key = JSON.stringify(data)
   if (pending?.key !== key) pending = { key, id: crypto.randomUUID() }
-  toggle.disabled = refresh.disabled = addQuota.disabled = true
+  guests.disabled = toggle.disabled = refresh.disabled = addQuota.disabled = true
   result.textContent = 'Сохраняем…'
   try {
     const response = await fetch('/api/admin?mode=grant', {
@@ -86,7 +95,7 @@ grant.onsubmit = async event => {
     await load()
   } catch (error) {
     result.textContent = error.message
-    toggle.disabled = refresh.disabled = addQuota.disabled = false
+    guests.disabled = toggle.disabled = refresh.disabled = addQuota.disabled = false
   }
 }
 load()
