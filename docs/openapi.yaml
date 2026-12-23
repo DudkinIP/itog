@@ -1,0 +1,1100 @@
+openapi: 3.0.3
+info:
+  title: Итог · HTTP API
+  version: 1.0.0
+  description: Контракт действующего веб-клиента. По умолчанию выбран локальный сервер. При записи аккаунта
+    X-Itog равен 1. Если Sec-Fetch-Site передан, сервер проверяет same-origin. Сессия передаётся в HttpOnly
+    cookie. Флаги без значения можно передать как ?history=1. Временные метки Unix указаны в миллисекундах.
+servers:
+  - url: http://127.0.0.1:3000
+    description: Локальный сервер
+  - url: https://www.itog-meeting.online
+    description: Production
+paths:
+  /api/health:
+    get:
+      operationId: health
+      summary: Проверить процесс
+      description: Проверяет ответ HTTP без обращения к хранилищу.
+      security: []
+      responses:
+        "200":
+          description: Успешное выполнение
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+  /api/summary:
+    get:
+      operationId: quotaStatus
+      summary: Прочитать квоты
+      description: Поля nextAt и personalNextAt содержат время Unix в миллисекундах или null.
+      security:
+        - {}
+        - Session: []
+      responses:
+        "200":
+          description: Успешное выполнение
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Quota"
+        "429":
+          description: Превышен лимит или требуется пауза
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: Секунды до повтора, когда срок известен
+        "503":
+          description: Сервис или хранилище недоступны
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: summarize
+      summary: Обработать встречу
+      description: Отправляется текст после разбора файла браузером. Обычный лимит 20 000 символов, актуальное
+        значение выдаёт GET. При попадании в историю cached=true. При ошибке сохранения возможен
+        saved=false.
+      security:
+        - {}
+        - Session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text:
+                  type: string
+                  minLength: 1
+                  maxLength: 50000
+                  example: Аня подготовит макет, Борис проверит форму.
+              required:
+                - text
+      responses:
+        "200":
+          description: Успешное выполнение
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Report"
+        "400":
+          description: Ошибка данных или параметров
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Нужен вход или неверны учётные данные
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Доступ закрыт или проверка не пройдена
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: Слишком большой запрос
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "415":
+          description: Нужен application/json
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: Модель не смогла обработать текст
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Превышен лимит или требуется пауза
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: Секунды до повтора, когда срок известен
+        "502":
+          description: Ошибка ответа модели
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Сервис или хранилище недоступны
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/account:
+    get:
+      operationId: accountInfo
+      summary: Профиль или история
+      description: Без флага возвращает профиль, включая гостя. Для history нужна сессия.
+      security:
+        - {}
+        - Session: []
+      parameters:
+        - in: query
+          name: history
+          required: false
+          description: До 20 последних отчётов
+          schema:
+            type: string
+          allowEmptyValue: true
+      responses:
+        "200":
+          description: Успешное выполнение
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/Profile"
+                  - type: array
+                    items:
+                      $ref: "#/components/schemas/Report"
+                    maxItems: 20
+        "401":
+          description: Нужен вход или неверны учётные данные
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Превышен лимит или требуется пауза
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: Секунды до повтора, когда срок известен
+        "503":
+          description: Сервис или хранилище недоступны
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: accountAction
+      summary: Вход, код, заявка или диагностика
+      description: Выберите ровно одно действие по наличию флага. code → Code, login → Login, confirm → Confirm,
+        click → Click. logout и quota не требуют тела. Для quota нужна сессия. chars применяется только с
+        quota. Для click нужны Sec-Fetch-Site same-origin и X-Itog-Tab. Параметры запроса и тело связаны по
+        описанию, Swagger не проверяет эту зависимость.
+      security:
+        - {}
+        - Session: []
+      parameters:
+        - in: header
+          name: X-Itog
+          required: true
+          description: Маркер действия интерфейса
+          schema:
+            type: string
+            enum:
+              - "1"
+        - in: query
+          name: code
+          required: false
+          description: Запросить код регистрации или восстановления
+          schema:
+            type: string
+          allowEmptyValue: true
+        - in: query
+          name: login
+          required: false
+          description: Войти по паролю
+          schema:
+            type: string
+          allowEmptyValue: true
+        - in: query
+          name: confirm
+          required: false
+          description: Подтвердить код и установить пароль
+          schema:
+            type: string
+          allowEmptyValue: true
+        - in: query
+          name: logout
+          required: false
+          description: Закрыть сессию
+          schema:
+            type: string
+          allowEmptyValue: true
+        - in: query
+          name: quota
+          required: false
+          description: Выдать ссылку Telegram
+          schema:
+            type: string
+          allowEmptyValue: true
+        - in: query
+          name: chars
+          required: false
+          description: С quota запросить увеличение объёма
+          schema:
+            type: string
+          allowEmptyValue: true
+        - in: query
+          name: click
+          required: false
+          description: Передать нажатие кнопки
+          schema:
+            type: string
+          allowEmptyValue: true
+        - in: header
+          name: Sec-Fetch-Site
+          required: false
+          description: Браузер указывает источник запроса
+          schema:
+            type: string
+            enum:
+              - same-origin
+        - in: header
+          name: X-Itog-Tab
+          required: false
+          description: Для click требуется ID вкладки
+          schema:
+            type: string
+            pattern: ^[a-f0-9]{16}$
+        - in: header
+          name: X-Itog-Step
+          required: false
+          description: Порядковый номер нажатия
+          schema:
+            type: integer
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              anyOf:
+                - $ref: "#/components/schemas/Code"
+                - $ref: "#/components/schemas/Login"
+                - $ref: "#/components/schemas/Confirm"
+                - $ref: "#/components/schemas/Click"
+      responses:
+        "200":
+          description: Успешное выполнение
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/Empty"
+                  - $ref: "#/components/schemas/Ticket"
+                  - $ref: "#/components/schemas/Profile"
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+              description: При login и confirm устанавливается itog_sid. При logout сессия закрывается.
+        "204":
+          description: Событие click принято без тела ответа
+        "400":
+          description: Ошибка данных или параметров
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Нужен вход или неверны учётные данные
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Доступ закрыт или проверка не пройдена
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Превышен лимит или требуется пауза
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: Секунды до повтора, когда срок известен
+        "503":
+          description: Сервис или хранилище недоступны
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    patch:
+      operationId: editReport
+      summary: Изменить отчёт
+      description: Передайте текущую ревизию и все задачи в исходном порядке. Количество задач и цитаты сохраняются.
+      security:
+        - Session: []
+      parameters:
+        - in: header
+          name: X-Itog
+          required: true
+          description: Маркер действия интерфейса
+          schema:
+            type: string
+            enum:
+              - "1"
+        - in: query
+          name: history
+          required: true
+          description: Редактирование истории
+          schema:
+            type: string
+          allowEmptyValue: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Edit"
+      responses:
+        "200":
+          description: Успешное выполнение
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Report"
+        "400":
+          description: Ошибка данных или параметров
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Нужен вход или неверны учётные данные
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Доступ закрыт или проверка не пройдена
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Конфликт версии или параметров повторной выдачи
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Превышен лимит или требуется пауза
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: Секунды до повтора, когда срок известен
+        "503":
+          description: Сервис или хранилище недоступны
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      operationId: deleteHistory
+      summary: Удалить отчёт или всю историю
+      description: Внимание! Если revision отсутствует, удаляется вся история текущего аккаунта.
+      security:
+        - Session: []
+      parameters:
+        - in: header
+          name: X-Itog
+          required: true
+          description: Маркер действия интерфейса
+          schema:
+            type: string
+            enum:
+              - "1"
+        - in: query
+          name: history
+          required: true
+          description: Удаление из истории
+          schema:
+            type: string
+          allowEmptyValue: true
+        - in: query
+          name: revision
+          required: false
+          description: Идентификатор версии одной записи
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Успешное выполнение
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Empty"
+        "401":
+          description: Нужен вход или неверны учётные данные
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Доступ закрыт или проверка не пройдена
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Конфликт версии или параметров повторной выдачи
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Превышен лимит или требуется пауза
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: Секунды до повтора, когда срок известен
+        "503":
+          description: Сервис или хранилище недоступны
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/admin:
+    get:
+      operationId: adminView
+      summary: Панель, статистика или журнал
+      description: Только для ADMIN_EMAIL. Без флагов возвращается HTML, stats и logs выбираются по отдельности.
+        Стоимость и резервы указаны в USD.
+      security:
+        - Session: []
+      parameters:
+        - in: query
+          name: stats
+          required: false
+          description: Статистика
+          schema:
+            type: string
+          allowEmptyValue: true
+        - in: query
+          name: logs
+          required: false
+          description: События и порог записи
+          schema:
+            type: string
+          allowEmptyValue: true
+      responses:
+        "200":
+          description: Успешное выполнение
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/Dashboard"
+                  - $ref: "#/components/schemas/Journal"
+            text/html:
+              schema:
+                type: string
+        "403":
+          description: Доступ закрыт или проверка не пройдена
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Превышен лимит или требуется пауза
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: Секунды до повтора, когда срок известен
+        "503":
+          description: Сервис или хранилище недоступны
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: adminAction
+      summary: Изменить настройки или выдать квоту
+      description: Только для ADMIN_EMAIL. Для grant требуется тело Grant. Для logging требуется level. Остальные
+        режимы без тела возвращают Dashboard. Повтор выдачи с тем же id и параметрами в пределах срока не
+        удваивает прибавку.
+      security:
+        - Session: []
+      parameters:
+        - in: header
+          name: X-Itog
+          required: true
+          description: Маркер действия интерфейса
+          schema:
+            type: string
+            enum:
+              - "1"
+        - in: header
+          name: Sec-Fetch-Site
+          required: true
+          description: Браузер указывает источник запроса
+          schema:
+            type: string
+            enum:
+              - same-origin
+        - in: query
+          name: mode
+          required: true
+          description: Действие
+          schema:
+            type: string
+            enum:
+              - enable
+              - disable
+              - guests-on
+              - guests-off
+              - grant
+              - logging
+        - in: query
+          name: level
+          required: false
+          description: Порог для logging
+          schema:
+            type: string
+            enum:
+              - trace
+              - debug
+              - info
+              - warn
+              - error
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Grant"
+      responses:
+        "200":
+          description: Успешное выполнение
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/Dashboard"
+                  - $ref: "#/components/schemas/Granted"
+                  - $ref: "#/components/schemas/Level"
+        "400":
+          description: Ошибка данных или параметров
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Доступ закрыт или проверка не пройдена
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Объект не найден
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Конфликт версии или параметров повторной выдачи
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Превышен лимит или требуется пауза
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: Секунды до повтора, когда срок известен
+        "503":
+          description: Сервис или хранилище недоступны
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/telegram:
+    post:
+      operationId: telegramWebhook
+      summary: Принять обновление Telegram
+      description: Серверный webhook. Решение принимает только Telegram-администратор в личном чате. Ответ без тела.
+      security:
+        - Webhook: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Update"
+      responses:
+        "200":
+          description: Успешное выполнение
+        "400":
+          description: Ошибка данных или параметров
+        "403":
+          description: Доступ закрыт или проверка не пройдена
+        "404":
+          description: Объект не найден
+        "413":
+          description: Слишком большой запрос
+        "503":
+          description: Сервис или хранилище недоступны
+components:
+  securitySchemes:
+    Session:
+      type: apiKey
+      in: cookie
+      name: itog_sid
+    Webhook:
+      type: apiKey
+      in: header
+      name: X-Telegram-Bot-Api-Secret-Token
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+    Empty:
+      type: object
+      maxProperties: 0
+    Health:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+      required:
+        - status
+    Task:
+      type: object
+      properties:
+        action:
+          type: string
+        owner:
+          type: string
+          nullable: true
+        deadline:
+          type: string
+          nullable: true
+        quote:
+          type: string
+          nullable: true
+        done:
+          type: boolean
+      required:
+        - action
+        - owner
+        - deadline
+        - quote
+        - done
+    Report:
+      type: object
+      properties:
+        title:
+          type: string
+        summary:
+          type: array
+          items:
+            type: string
+          minItems: 1
+        tasks:
+          type: array
+          items:
+            $ref: "#/components/schemas/Task"
+        revision:
+          type: string
+        date:
+          type: integer
+          format: int64
+          nullable: true
+        saved:
+          type: boolean
+        cached:
+          type: boolean
+      required:
+        - title
+        - summary
+        - tasks
+    Edit:
+      type: object
+      properties:
+        title:
+          type: string
+        summary:
+          type: array
+          items:
+            type: string
+          minItems: 1
+        tasks:
+          type: array
+          items:
+            $ref: "#/components/schemas/Task"
+        revision:
+          type: string
+      required:
+        - title
+        - summary
+        - tasks
+        - revision
+    Profile:
+      type: object
+      properties:
+        name:
+          type: string
+          nullable: true
+        admin:
+          type: boolean
+        quotaTelegram:
+          type: string
+        turnstileSiteKey:
+          type: string
+      required:
+        - name
+        - admin
+    Code:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        cf-turnstile-response:
+          type: string
+          maxLength: 2048
+          description: Нужен при включённом Turnstile
+      required:
+        - email
+    Login:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          format: password
+          minLength: 12
+          maxLength: 128
+      required:
+        - email
+        - password
+    Confirm:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          format: password
+          minLength: 12
+          maxLength: 128
+        code:
+          type: string
+          pattern: ^[0-9]{8}$
+      required:
+        - email
+        - password
+        - code
+    Click:
+      type: object
+      properties:
+        control:
+          type: string
+          example: submit
+          description: Идентификатор из разрешённого списка кнопок
+      required:
+        - control
+    Ticket:
+      type: object
+      properties:
+        ticket:
+          type: string
+      required:
+        - ticket
+    Quota:
+      type: object
+      properties:
+        limit:
+          type: integer
+        remaining:
+          type: integer
+        personalLimit:
+          type: integer
+        personalRemaining:
+          type: integer
+        maxInput:
+          type: integer
+        enabled:
+          type: boolean
+        budgetFull:
+          type: boolean
+        cooldownMs:
+          type: integer
+        nextAt:
+          type: integer
+          format: int64
+          nullable: true
+        personalNextAt:
+          type: integer
+          format: int64
+          nullable: true
+        loginRequired:
+          type: boolean
+        canExtend:
+          type: boolean
+        extendedUntil:
+          type: integer
+          format: int64
+          nullable: true
+      required:
+        - limit
+        - remaining
+        - personalLimit
+        - personalRemaining
+        - maxInput
+        - enabled
+        - budgetFull
+        - cooldownMs
+        - nextAt
+        - personalNextAt
+    Spend:
+      type: object
+      properties:
+        requests:
+          type: integer
+        cost:
+          type: number
+        reserved:
+          type: number
+        budget:
+          type: number
+        available:
+          type: number
+      required:
+        - requests
+        - cost
+        - reserved
+        - budget
+        - available
+    Day:
+      type: object
+      description: Показатели по дню резервирования с начала месяца UTC. Суммы в долларах США.
+      required: [date, requests, success, failed, accounts, guests, tokens, cost, reserved]
+      properties:
+        date: {type: string, format: date}
+        requests: {type: integer}
+        success: {type: integer}
+        failed: {type: integer}
+        accounts: {type: integer, description: Запросы с аккаунтом}
+        guests: {type: integer, description: Гостевые запросы}
+        tokens: {type: integer}
+        cost: {type: number}
+        reserved: {type: number}
+    Dashboard:
+      type: object
+      properties:
+        series:
+          type: array
+          maxItems: 31
+          items:
+            $ref: "#/components/schemas/Day"
+        enabled:
+          type: boolean
+        guests:
+          type: boolean
+        daily:
+          $ref: "#/components/schemas/Spend"
+        monthly:
+          $ref: "#/components/schemas/Spend"
+        pending:
+          type: integer
+        bonuses:
+          type: integer
+        limit:
+          type: integer
+        meetings:
+          type: integer
+        users:
+          type: integer
+        tokens:
+          type: integer
+      required:
+        - enabled
+        - guests
+        - series
+        - daily
+        - monthly
+        - pending
+        - bonuses
+        - limit
+        - meetings
+        - users
+        - tokens
+    Grant:
+      type: object
+      properties:
+        scope:
+          type: string
+          enum:
+            - global
+            - user
+            - both
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          description: Обязательная почта аккаунта для user и both
+        amount:
+          type: integer
+          minimum: 1
+          maximum: 100
+      required:
+        - scope
+        - id
+        - amount
+    Granted:
+      type: object
+      properties:
+        until:
+          type: integer
+          format: int64
+          nullable: true
+        remaining:
+          type: integer
+        personalRemaining:
+          type: integer
+          nullable: true
+      required:
+        - until
+        - remaining
+        - personalRemaining
+    Level:
+      type: object
+      properties:
+        level:
+          type: string
+          enum:
+            - trace
+            - debug
+            - info
+            - warn
+            - error
+      required:
+        - level
+    Event:
+      type: object
+      properties:
+        id:
+          type: string
+        at:
+          type: integer
+          format: int64
+          nullable: true
+        level:
+          type: string
+          enum:
+            - trace
+            - debug
+            - info
+            - warn
+            - error
+        action:
+          type: string
+        status:
+          type: integer
+        ms:
+          type: integer
+        detail:
+          type: string
+        tab:
+          type: string
+        step:
+          type: integer
+      required:
+        - id
+        - at
+        - level
+        - action
+        - status
+        - ms
+    Journal:
+      type: object
+      properties:
+        level:
+          type: string
+          enum:
+            - trace
+            - debug
+            - info
+            - warn
+            - error
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/Event"
+          maxItems: 200
+      required:
+        - level
+        - events
+    Update:
+      type: object
+      properties:
+        update_id:
+          type: integer
+        message:
+          type: object
+        callback_query:
+          type: object

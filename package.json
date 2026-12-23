@@ -5,6 +5,7 @@
   "scripts": {
     "setup:telegram": "node --env-file-if-exists=.env checks/telegram.mjs",
     "check:mail": "node --env-file-if-exists=.env checks/mail.mjs",
+    "test:load": "node checks/load.mjs",
     "dev": "node --watch --env-file-if-exists=.env server.js",
     "start": "node --env-file-if-exists=.env server.js",
     "test": "node --test --test-isolation=none"

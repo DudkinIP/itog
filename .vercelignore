@@ -1,4 +1,6 @@
 .env
+ConnectDB.java
+docs
 .env.*
 *.sqlite*
 .git

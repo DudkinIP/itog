@@ -1,4 +1,5 @@
 .env
+/ConnectDB.java
 .env.*
 !.env.example
 .idea/
