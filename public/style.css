@@ -155,7 +155,7 @@ dialog[open],section.ready article{animation:appear .18s ease-out}
 #panel{max-width:920px;margin:5vh auto}
 #panel h2{margin-top:22px}
 #guests{padding:10px 14px;border:2px solid;border-radius:10px;background:white}
-#turnstile{margin-top:12px}
+#challengeBox{margin-top:12px}
 #metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:16px;margin:26px 0}
 #metrics div{background:white;border:2px solid;border-radius:16px;box-shadow:3px 4px;padding:20px}
 #metrics div:nth-child(-n+2){background:#e2d7ff}

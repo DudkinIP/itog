@@ -90,7 +90,7 @@
 <label>Почта<input type="email" name="email" required maxlength="254" autocomplete="email"></label>
 <label id="codeField" hidden>Код из письма<input name="code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="one-time-code"></label>
 <label id="passField"><span id="passLabel">Пароль</span><input name="password" type="password" minlength="12" maxlength="128" required autocomplete="current-password"></label>
-<div id="turnstile" hidden></div>
+<div id="challengeBox" hidden></div>
 <aside id="authMsg" role="alert"></aside>
 <button id="authGo" type="submit">Войти</button>
 </form>

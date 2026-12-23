@@ -18,7 +18,7 @@ try {
         box.append(field)
         return 'widget'
       },
-      remove() { document.querySelector('#turnstile').replaceChildren() }
+      remove() { document.querySelector('#challengeBox').replaceChildren() }
     }`
   }))
   await signup.route('**/api/account*', route => {
@@ -29,11 +29,11 @@ try {
   await signup.goto(origin)
   await signup.click('#login')
   await signup.click('#register')
-  await signup.waitForSelector('#turnstile input')
+  await signup.waitForSelector('#challengeBox input')
   await signup.fill('#credentials input[name=email]', 'test@example.com')
   await signup.click('#authGo')
   await signup.waitForSelector('#codeField')
-  assert.equal(await signup.isVisible('#turnstile'), false)
+  assert.equal(await signup.isVisible('#challengeBox'), false)
   await signup.close()
   for (const width of [390, 1280]) {
     const page = await browser.newPage({ viewport: { width, height: 900 } })

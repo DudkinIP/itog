@@ -45,7 +45,7 @@ const credentials = $('#credentials')
 const fields = credentials.elements
 let mode
 function challenge() {
-  const container = $('#turnstile')
+  const container = $('#challengeBox')
   if (widget !== undefined) window.turnstile.remove(widget)
   widget = undefined
   container.hidden = mode !== 'code' || !siteKey
@@ -54,7 +54,7 @@ function challenge() {
     if (mode !== 'code' || !auth.open || widget !== undefined) return
     widget = window.turnstile.render(container, { sitekey: siteKey, action: 'email_code', size: 'flexible' })
   }
-  if (window.turnstile) return render()
+  if (window.turnstile?.render) return render()
   const script = document.createElement('script')
   script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
   script.onload = render
