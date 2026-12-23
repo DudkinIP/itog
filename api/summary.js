@@ -1,7 +1,7 @@
-import { saveReport, cachedReport } from '../accounts.js'
-import { reserveQuota, quotaStatus } from '../quota.js'
+import { account, saveReport, cachedReport } from '../accounts.js'
+import { identity, limits, reserveQuota, quotaStatus, settle } from '../quota.js'
 
-import { ProviderError, checkAvailability, summarize } from '../openai.js'
+import { ProviderError, checkAvailability, prepareRequest, summarize } from '../openai.js'
 
 function nonempty(value) {
   return typeof value === 'string' && value.trim().length > 0
@@ -20,7 +20,7 @@ export default async function handler(req, res) {
   }
   if (req.method === 'GET') {
     try {
-      return send(200, await quotaStatus())
+      return send(200, await quotaStatus(identity(req, await account(req))))
     } catch {
       return send(503, { error: 'Не удалось проверить лимит.' })
     }
@@ -49,10 +49,13 @@ export default async function handler(req, res) {
     return send(400, { error: 'Не удалось прочитать запрос.' })
   }
   if (!nonempty(text)) return send(400, { error: 'Введите текст встречи.' })
-  if (text.length > 50000) return send(413, { error: 'Сократите текст до 50 000 символов.' })
+  let config, user
+  try { config = limits() } catch { return send(503, { error: 'Проверьте настройки лимитов.' }) }
+  if (text.length > config.input) return send(413, { error: 'Сократите текст до ' + config.input + ' символов.' })
   text = text.trim()
   try {
-    const cached = await cachedReport(req, text)
+    user = await account(req)
+    const cached = await cachedReport(user, text)
     if (cached) return send(200, cached)
   } catch {
     return send(503, { error: 'История недоступна. Повторите позже.' })
@@ -60,22 +63,30 @@ export default async function handler(req, res) {
   const key = process.env.OPENAI_API_KEY
   if (!key) return send(503, { error: 'Сервис не настроен. Добавьте ключ OpenAI на сервере.' })
 
+  let request, reservation
   try {
     await checkAvailability()
-    const wait = await reserveQuota()
-    if (wait) {
-      const seconds = Math.ceil(wait / 1000)
-      res.setHeader('Retry-After', seconds)
-      const delay = seconds < 60 ? seconds + ' сек.' : Math.ceil(seconds / 60) + ' мин.'
-      return send(429, { error: 'Общий лимит приложения — 10 запросов за 24 часа с паузой 10 секунд. Повторите через ' + delay })
+    request = prepareRequest(text, config)
+    reservation = await reserveQuota(identity(req, user), request.amount, config)
+    if (reservation.error) {
+      const seconds = Math.ceil(reservation.wait / 1000)
+      if (seconds > 0) res.setHeader('Retry-After', seconds)
+      return send(429, { error: reservation.error })
     }
   } catch (error) {
     if (error instanceof ProviderError) return providerError(error)
     return send(503, { error: 'Не удалось проверить лимит. Запрос к модели не отправлен.' })
   }
 
+  const meter = {}
   try {
-    const report = await summarize(text, key)
+    let report
+    try {
+      report = await summarize(request, key, meter)
+    } finally {
+      try { await settle(reservation.id, meter.usage, Boolean(report)) }
+      catch { console.warn('budget: reservation retained') }
+    }
     try {
       const saved = await saveReport(req, report, text)
       if (saved) return send(200, saved)

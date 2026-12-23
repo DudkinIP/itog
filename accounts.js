@@ -20,13 +20,17 @@ export async function account(req) {
   return user?.version === session.version ? { key: 'history:' + session.id, name: session.name } : null
 }
 
+export function isAdmin(user) {
+  const email = process.env.ADMIN_EMAIL?.trim().toLowerCase()
+  return Boolean(email && user?.name === email)
+}
+
 function view(raw) {
   const { fingerprint, ...data } = JSON.parse(raw)
   return { ...data, title: data.title || data.summary[0].slice(0, 120), revision: digest(raw), saved: true }
 }
 
-export async function cachedReport(req, text) {
-  const user = await account(req)
+export async function cachedReport(user, text) {
   if (!user) return
   const hash = digest(text)
   const raw = (await store('list', user.key)).find(row => JSON.parse(row).fingerprint === hash)
@@ -117,7 +121,7 @@ export async function handleAccount(req, res) {
   try {
     if (req.method === 'GET') {
       const user = await account(req)
-      if (!query.has('history')) return send(200, { name: user?.name || null })
+      if (!query.has('history')) return send(200, { name: user?.name || null, admin: isAdmin(user) })
       if (!user) return fail(401, 'Войдите снова.')
       return send(200, (await store('list', user.key)).map(view))
     }
@@ -207,7 +211,7 @@ export async function handleAccount(req, res) {
     const sid = random()
     await store('set', 'session:' + digest(sid), JSON.stringify({ name: email, id, version: user.version }))
     setCookie(sid, ttl)
-    send(200, { name: email })
+    send(200, { name: email, admin: isAdmin({ name: email }) })
   } catch {
     fail(503, query.has('code') ? 'Не удалось проверить лимит отправки. Письмо не отправлено.' : 'Сервис временно недоступен.')
   }

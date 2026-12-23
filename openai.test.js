@@ -12,6 +12,6 @@ for (const [status, payload, expected] of [
 ]) {
   test('OpenAI error: ' + expected, async t => {
     t.mock.method(globalThis, 'fetch', async () => Response.json(payload, { status }))
-    await assert.rejects(summarize('test', 'test'), { code: expected })
+    await assert.rejects(summarize({ body: '{}' }, 'test'), { code: expected })
   })
 }

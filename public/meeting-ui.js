@@ -2,6 +2,8 @@ const $ = selector => document.querySelector(selector)
 const input = $('#text')
 const submit = $('#submit')
 const example = 'Договорились выпустить первую версию в пятницу. Аня подготовит макет, Борис проверит форму.'
+let maxInput = 20000
+const inputLimit = () => maxInput.toLocaleString('ru')
 let report = ''
 let current = null
 let guestCache = null
@@ -11,7 +13,7 @@ function update() {
   current = null
   $('#notice').textContent = ''
   $('#error').textContent = ''
-  $('#count').textContent = input.value.length.toLocaleString('ru') + ' / 50 000'
+  $('#count').textContent = input.value.length.toLocaleString('ru') + ' / ' + inputLimit()
   $('#example').hidden = !!input.value.trim()
   $('#clear').hidden = !input.value
   submit.textContent = 'Подвести итоги →'
@@ -101,8 +103,8 @@ $('form').onsubmit = async event => {
   if (submit.disabled) return
   const text = input.value.trim()
   const error = $('#error')
-  if (!text || input.value.length > 50000) {
-    error.textContent = text ? 'Сократите текст до 50 000 символов.' : 'Введите текст встречи или вставьте пример.'
+  if (!text || input.value.length > maxInput) {
+    error.textContent = text ? 'Сократите текст до ' + inputLimit() + ' символов.' : 'Введите текст встречи или вставьте пример.'
     input.focus()
     return
   }
@@ -193,18 +195,28 @@ async function refreshQuota() {
   try {
     const response = await fetch('/api/summary', { cache: 'no-store', signal: AbortSignal.timeout(6000) })
     if (!response.ok) throw Error()
-    const { remaining, limit, nextAt, cooldownMs } = await response.json()
+    const { remaining, limit, nextAt, cooldownMs, maxInput: cap, personalRemaining, personalLimit,
+      personalNextAt, budgetFull, enabled } = await response.json()
     if (request !== quotaRequest) return
     if (cooldownMs && remaining) countdown(cooldownMs)
-    output.classList.toggle('exhausted', remaining === 0)
-    output.textContent = 'Осталось расшифровок за 24 часа — ' + remaining + ' из ' + limit
+    if (cap != null) maxInput = cap
+    $('#count').textContent = input.value.length.toLocaleString('ru') + ' / ' + inputLimit()
+    const unavailable = enabled === false || budgetFull
+    output.classList.toggle('exhausted', unavailable || remaining === 0 || personalRemaining === 0)
+    output.textContent = enabled === false ? 'Генерация отключена владельцем' : budgetFull ? 'Бюджет исчерпан' :
+      'Ваша квота: ' + personalRemaining + ' из ' + personalLimit + ' · Общая: ' + remaining + ' из ' + limit
     if (nextAt) {
       const note = document.createElement('small')
       const date = new Date(nextAt)
-      note.textContent = '+1 к лимиту — ' + date.toLocaleString('ru-RU', {
+      note.textContent = '+1 к общей квоте — ' + date.toLocaleString('ru-RU', {
         day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit'
       })
       output.append(note)
+      if (personalNextAt) {
+        const personal = document.createElement('small')
+        personal.textContent = '+1 к вашей квоте — ' + new Date(personalNextAt).toLocaleString('ru-RU')
+        output.append(personal)
+      }
       quotaTimer = setTimeout(refreshQuota, Math.max(10000, nextAt - Date.now() + 500))
     }
   } catch {

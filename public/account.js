@@ -9,7 +9,8 @@ async function api(query = '', method = 'GET', data) {
   return result
 }
 
-function displayUser({ name }) {
+function displayUser({ name, admin }) {
+  $('#adminLink').hidden = !admin
   $('#login').hidden = !!name
   $('#history').hidden = $('#logout').hidden = !name
   $('#owner').textContent = name ? name + ' · Последние 20 итогов' : ''
@@ -56,6 +57,7 @@ credentials.onsubmit = async event => {
       fields.code.focus()
     } else {
       displayUser(result)
+      refreshQuota()
       auth.close()
       notice.textContent = 'Вы вошли. Новые итоги будут сохраняться в истории.'
     }

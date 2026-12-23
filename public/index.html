@@ -8,7 +8,7 @@
 <script defer src="/meeting-ui.js"></script>
 <script defer src="/workspace.js"></script>
 <script defer src="/account.js"></script>
-<header><nav><strong><i>✳</i> Итог</strong><button id="theme" aria-pressed="false">☾ Тёмная тема</button><button id="help">Как это работает?</button><button id="login" hidden>Войти</button>
+<header><nav><strong><i>✳</i> Итог</strong><a hidden href="/admin" id="adminLink">Бюджет</a><button id="theme" aria-pressed="false">☾ Тёмная тема</button><button id="help">Как это работает?</button><button id="login" hidden>Войти</button>
 <button id="history" hidden>История</button><button id="logout" hidden>Выйти</button></nav></header>
 <main>
 <aside id="notice" role="status"></aside>
@@ -62,7 +62,7 @@
 </article>
 </section>
 </div>
-<footer>Общий лимит — 10 запросов за 24 часа, пауза между запросами — 10 секунд.<br>Текст отправляется в OpenAI для обработки. Проверьте итоги перед отправкой команде.</footer>
+<footer>Квота обновляется за скользящие 24 часа. Между новыми запросами — 10 секунд.<br>Текст отправляется в OpenAI для обработки. Проверьте итоги перед отправкой команде.</footer>
 </main>
 <dialog><h2>Как это работает?</h2><p>Вставьте текст встречи или попробуйте пример. Модель OpenAI выделит решения и составит список задач.</p><p>Исполнители и сроки появятся, если участники их назвали. Кнопка «Скопировать» переносит оба раздела в буфер обмена.</p><p>В гостевом режиме история не сохраняется. После входа по почте сохраняются последние 20 итогов с цитатами из расшифровок. Для PDF нажмите «Печать / PDF» и выберите сохранение в PDF.</p><button id="close">Понятно</button></dialog>
 <dialog id="archive">

@@ -1,3 +1,4 @@
+import admin from './api/admin.js'
 import health from './api/health.js'
 import config from './vercel.json' with { type: 'json' }
 import account from './api/account.js'
@@ -10,12 +11,14 @@ const pages = new Map([
   ['/icon.svg', 'image/svg+xml'],
   ['/meeting-ui.js', 'text/javascript'],
   ['/workspace.js', 'text/javascript'],
+  ['/admin.js', 'text/javascript'],
   ['/account.js', 'text/javascript'],
   ['/style.css', 'text/css']
 ])
 export const server = createServer(async (req, res) => {
   for (const { key, value } of config.headers[0].headers) res.setHeader(key, value)
   const path = req.url.split('?')[0]
+  if (path === '/admin' || path === '/api/admin') return admin(req, res)
   if (path === '/api/health') return health(req, res)
   if (path === '/api/account') return account(req, res)
   if (path === '/api/summary') return handler(req, res)

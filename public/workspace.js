@@ -157,7 +157,7 @@ async function loadMeeting(file) {
   try {
     const text = /\.txt$/i.test(file.name) ? await file.text() : await wordText(file)
     if (!text.trim()) error.textContent = 'Файл не содержит текста.'
-    else if (text.length > 50000) error.textContent = 'В файле больше 50 000 символов. Сократите его.'
+    else if (text.length > maxInput) error.textContent = 'В файле больше ' + inputLimit() + ' символов. Сократите его.'
     else replace(text)
   } catch {
     error.textContent = 'Не удалось прочитать файл. Попробуйте сохранить текст в TXT (UTF-8).'

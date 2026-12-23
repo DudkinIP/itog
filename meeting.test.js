@@ -3,15 +3,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
-import { localQuota } from './quota.js'
+import { dashboard, limits, reserveQuota } from './quota.js'
 import { server } from './server.js'
 
 test('HTTP API', async t => {
   const cwd = process.cwd()
   const dir = mkdtempSync('./quota-test-')
   const env = process.env
-  process.env = { ...env, VERCEL: '', UPSTASH_REDIS_REST_URL: '', UPSTASH_REDIS_REST_TOKEN: '',
-    KV_REST_API_URL: '', KV_REST_API_TOKEN: '' }
+  process.env = { GUEST_DAILY_LIMIT: '10' }
   process.chdir(dir)
   t.after(() => {
     process.env = env
@@ -51,14 +50,18 @@ test('HTTP API', async t => {
   assert.equal((await post('a'.repeat(50001))).status, 413)
   assert.equal(provider.mock.callCount(), 0)
   const status = async () => (await request(base + '/api/summary')).json()
-  assert.deepEqual(await status(), { limit: 10, remaining: 10, cooldownMs: 0, nextAt: null })
-  const success = tasks => Response.json({ choices: [{ message: {
+  assert.equal((await status()).remaining, 10)
+  const success = tasks => Response.json({ usage: { prompt_tokens: 5000, completion_tokens: 1000 }, choices: [{ message: {
     content: JSON.stringify({ summary: ['Итог', ' Итог '], tasks })
   } }] })
   reply = success([])
   assert.deepEqual(await (await post('Привет')).json(), { title: 'Итог', summary: ['Итог'], tasks: [] })
+  assert.equal((await dashboard()).daily.cost, 0.02275)
+  assert.equal((await dashboard()).daily.reserved, 0)
+  assert.equal((await dashboard()).tokens, 6000)
   const blocked = await post('Повтор')
-  assert.deepEqual(await status(), { limit: 10, remaining: 9, cooldownMs: 10000, nextAt: now + 86400000 })
+  assert.deepEqual(await status(), { limit: 10, remaining: 9, cooldownMs: 10000, nextAt: now + 86400000,
+    personalLimit: 10, personalRemaining: 9, personalNextAt: now + 86400000, maxInput: 20000, enabled: true, budgetFull: false })
   assert.equal(blocked.status, 429)
   assert.equal(blocked.headers.get('retry-after'), '10')
   assert.equal(provider.mock.callCount(), 1)
@@ -121,15 +124,29 @@ test('client validation, loading, retry and empty list', async () => {
   assert.ok(copied.includes('• Выпуск в пятницу.\n• Бюджет согласован.'))
 })
 
-test('rolling quota and exact boundaries', t => {
-  const reserve = localQuota(':memory:')
-  t.after(() => reserve.close())
-  assert.equal(reserve(0), 0)
-  assert.equal(reserve(9999), 1)
-  for (let i = 1; i < 10; i++) assert.equal(reserve(i * 10000), 0)
-  assert.equal(reserve(100000), 86300000)
-  assert.equal(reserve(86400000), 0)
-  assert.equal(reserve(86400000), 10000)
+test('rolling quota and exact boundaries', async t => {
+  const cwd = process.cwd()
+  const dir = mkdtempSync('./quota-test-')
+  const env = process.env
+  process.env = { GUEST_DAILY_LIMIT: '10' }
+  process.chdir(dir)
+  t.after(() => {
+    process.env = env
+    process.chdir(cwd)
+    rmSync(dir, { recursive: true })
+  })
+  let now
+  t.mock.method(Date, 'now', () => now)
+  async function reserve(at) {
+    now = at
+    return (await reserveQuota('guest:a', 1, limits())).wait || 0
+  }
+  assert.equal(await reserve(0), 0)
+  assert.equal(await reserve(9999), 1)
+  for (let i = 1; i < 10; i++) assert.equal(await reserve(i * 10000), 0)
+  assert.equal(await reserve(100000), 86300000)
+  assert.equal(await reserve(86400000), 0)
+  assert.equal(await reserve(86400000), 10000)
 })
 
 test('Email verification, password reset, private history, deletion and logout', async t => {
@@ -185,6 +202,21 @@ test('Email verification, password reset, private history, deletion and logout',
   const login = await post('login', email, 'changed-password')
   assert.equal(login.status, 200)
   const alice = login.headers.get('set-cookie').split(';')[0]
+  const panel = origin + '/api/admin'
+  const control = (cookie, mode) => request(panel + '?mode=' + mode, {
+    method: 'POST', headers: { cookie, 'x-itog': '1', 'sec-fetch-site': 'same-origin' }
+  })
+  assert.equal((await control(alice, 'disable')).status, 403)
+  process.env.ADMIN_EMAIL = email
+  assert.equal((await request(origin + '/admin')).status, 403)
+  assert.equal((await request(origin + '/admin', { headers: { cookie: alice } })).status, 200)
+  assert.equal((await request(panel + '?stats', { headers: { cookie: bob } })).status, 403)
+  const adminStats = await request(panel + '?stats', { headers: { cookie: alice } })
+  assert.equal((await adminStats.json()).monthly.budget, 5)
+  assert.equal((await control(bob, 'disable')).status, 403)
+  assert.equal((await (await control(alice, 'disable')).json()).enabled, false)
+  assert.equal((await reserveQuota('guest:a', 1, limits())).id, undefined)
+  assert.equal((await (await control(alice, 'enable')).json()).enabled, true)
   const list = cookie => request(base + '?history', { headers: { cookie } })
   assert.equal((await list(first)).status, 401)
   for (let i = 0; i < 21; i++) await saveReport({ headers: { cookie: alice } }, { summary: [String(i)], tasks: [] })

@@ -16,7 +16,7 @@ try {
       tasks: [{ action: 'Проверить форму', owner: 'Борис', quote: 'Борис проверит форму.', done: false }] }
     let attempts = 0
     await page.route('**/api/summary', route => {
-      if (route.request().method() === 'GET') return route.fulfill({ json: { remaining: 10, limit: 10 } })
+      if (route.request().method() === 'GET') return route.fulfill({ json: { remaining: 10, limit: 10, personalRemaining: 2, personalLimit: 2, maxInput: 20000 } })
       attempts++
       if (attempts === 1) return route.fulfill({ status: 503, json: { error: 'Ошибка сервиса' } })
       return route.fulfill({ json: report })

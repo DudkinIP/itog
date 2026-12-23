@@ -1,83 +1,129 @@
-import { redisConfig, redisCommand } from './storage.js'
-import { createRequire } from 'node:module'
+import { createHash, randomUUID } from 'node:crypto'
+import { isIP } from 'node:net'
+import { ledger } from './ledger.js'
 
-const day = 86_400_000
-const pause = 10_000
-const limit = 10
+const day = 86400000
+const pause = 10000
+const dollar = 1e9
 
-// Keep the read and reservation in one transaction, even across local processes.
-export function localQuota(file) {
-  const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite')
-  const db = new DatabaseSync(file)
-  db.exec('CREATE TABLE IF NOT EXISTS attempts (at INTEGER PRIMARY KEY)')
-  function reserve(now) {
-    db.exec('BEGIN IMMEDIATE')
-    try {
-      db.prepare('DELETE FROM attempts WHERE at <= ?').run(now - day)
-      const { first, last, count } = db.prepare(
-        'SELECT min(at) first, max(at) last, count(*) count FROM attempts'
-      ).get()
-      const wait = Math.max(0, count >= limit ? first + day - now : 0,
-        count ? last + pause - now : 0)
-      if (!wait) db.prepare('INSERT INTO attempts VALUES (?)').run(now)
-      db.exec('COMMIT')
-      return wait
-    } catch (error) {
-      db.exec('ROLLBACK')
-      throw error
+function setting(name, fallback, max, money = false) {
+  const raw = process.env[name]?.trim() || String(fallback)
+  const value = Number(raw)
+  if (!(money ? /^\d+(\.\d{1,6})?$/ : /^\d+$/).test(raw) || value > max)
+    throw Error('Invalid setting ' + name)
+  return money ? Math.round(value * dollar) : value
+}
+
+export function limits() {
+  return {
+    guest: setting('GUEST_DAILY_LIMIT', 2, 100),
+    user: setting('USER_DAILY_LIMIT', 5, 100),
+    global: setting('GLOBAL_DAILY_LIMIT', 10, 100),
+    input: setting('MAX_INPUT_CHARS', 20000, 50000),
+    output: setting('MAX_OUTPUT_TOKENS', 1500, 10000),
+    daily: setting('DAILY_BUDGET_USD', 0.50, 10000, true),
+    monthly: setting('MONTHLY_BUDGET_USD', 5, 10000, true)
+  }
+}
+
+export function identity(req, user) {
+  if (user) return 'user:' + user.key.slice('history:'.length)
+  const forwarded = process.env.VERCEL ? req.headers['x-vercel-forwarded-for']?.split(',')[0].trim() : ''
+  const ip = isIP(forwarded || '') ? forwarded : req.socket?.remoteAddress || 'unknown'
+  return 'guest:' + createHash('sha256').update(ip).digest('hex')
+}
+
+// Prices in billionths of a dollar per token. No floating point accumulation.
+export function price(input, output, cached = 0) {
+  return (input - cached) * 1750 + cached * 175 + output * 14000
+}
+
+function windows(state, now) {
+  const date = new Date(now)
+  const monthStart = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1)
+  state.entries = state.entries.filter(e => e.at >= monthStart || e.at > now - day)
+  const daily = state.entries.filter(e => e.at > now - day)
+  const monthly = state.entries.filter(e => e.at >= monthStart)
+  return { daily, monthly }
+}
+
+const total = entries => entries.reduce((sum, e) => sum + e.amount, 0)
+function status(state, who, now, config) {
+  const { daily, monthly } = windows(state, now)
+  const own = daily.filter(e => e.who === who)
+  const personalLimit = who.startsWith('user:') ? config.user : config.guest
+  const remaining = Math.max(0, config.global - daily.length)
+  const personalRemaining = Math.max(0, personalLimit - own.length)
+  return {
+    limit: config.global, remaining, personalLimit, personalRemaining,
+    maxInput: config.input, enabled: state.enabled,
+    budgetFull: total(daily) >= config.daily || total(monthly) >= config.monthly,
+    cooldownMs: daily.length ? Math.max(0, daily.at(-1).at + pause - now) : 0,
+    nextAt: daily.length ? daily[0].at + day : null,
+    personalNextAt: own.length ? own[0].at + day : null
+  }
+}
+
+export function quotaStatus(who) {
+  return ledger(state => status(state, who, Date.now(), limits()), true)
+}
+
+export function reserveQuota(who, amount, config) {
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw Error('Invalid reservation')
+  return ledger(state => {
+    const now = Date.now()
+    const info = status(state, who, now, config)
+    const { daily, monthly } = windows(state, now)
+    if (!info.enabled) return { error: 'Генерация временно отключена владельцем.' }
+    if (!info.remaining || !info.personalRemaining) {
+      const personal = !info.personalRemaining
+      const next = personal ? ownReset(daily.filter(e => e.who === who), info.personalLimit)
+        : ownReset(daily, config.global)
+      return { error: personal ? 'Ваш лимит за 24 часа исчерпан.' : 'Общий лимит за 24 часа исчерпан.', wait: next && next - now }
     }
-  }
-  reserve.status = now => db.prepare('SELECT at FROM attempts WHERE at > ? ORDER BY at')
-    .all(now - day).map(row => row.at)
-  reserve.close = () => db.close()
-  return reserve
+    if (info.cooldownMs) return { error: 'Между запросами нужна пауза.', wait: info.cooldownMs }
+    if (total(monthly) + amount > config.monthly) return { error: 'На этот запрос не хватает месячного бюджета.' }
+    if (total(daily) + amount > config.daily) return { error: 'На этот запрос не хватает бюджета за 24 часа.' }
+    const id = randomUUID()
+    state.entries.push({ id, at: now, who, amount, reserved: true })
+    return { id }
+  })
 }
 
-// Vercel instances share one sorted set. Redis executes the script atomically.
-const script = `
-local key = KEYS[1]
-local now, day, pause, limit = tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3]), tonumber(ARGV[4])
-redis.call('ZREMRANGEBYSCORE', key, '-inf', now-day)
-local times = redis.call('ZRANGE', key, 0, -1)
-local wait = 0
-if #times > 0 then wait = math.max(0, tonumber(times[#times])+pause-now) end
-if #times >= limit then wait = math.max(wait, tonumber(times[1])+day-now) end
-if wait == 0 then
-  redis.call('ZADD', key, now, ARGV[1])
-  redis.call('PEXPIRE', key, day)
-end
-return wait`
-
-export async function quotaStatus() {
-  const now = Date.now()
-  const times = await accessQuota(now, true)
-  if (!Array.isArray(times) || !times.every(t => Number.isSafeInteger(Number(t)))) throw Error('Invalid quota')
-  return { limit, remaining: Math.max(0, limit - times.length),
-    cooldownMs: times.length ? Math.max(0, Number(times.at(-1)) + pause - now) : 0,
-    nextAt: times.length ? Number(times[0]) + day : null }
+function ownReset(entries, limit) {
+  return limit ? entries[entries.length - limit].at + day : null
 }
 
-export function reserveQuota() {
-  return accessQuota(Date.now(), false)
+export function settle(id, usage, success) {
+  return ledger(state => {
+    const entry = state.entries.find(e => e.id === id)
+    if (!entry?.reserved) return
+    entry.success = success
+    const input = usage?.prompt_tokens
+    const output = usage?.completion_tokens
+    const cached = usage?.prompt_tokens_details?.cached_tokens ?? 0
+    if (![input, output, cached].every(n => Number.isSafeInteger(n) && n >= 0) || cached > input) return
+    entry.amount = price(input, output, cached)
+    entry.tokens = input + output
+    entry.reserved = false
+  })
 }
 
-async function accessQuota(now, readOnly) {
-  const config = redisConfig()
-  if (!config) {
-    const local = localQuota('.quota.sqlite')
-    try {
-      return readOnly ? local.status(now) : local(now)
-    } finally {
-      local.close()
+export function dashboard(enabled) {
+  return ledger(state => {
+    if (typeof enabled === 'boolean') state.enabled = enabled
+    const config = limits()
+    const { daily, monthly } = windows(state, Date.now())
+    function stats(rows, cap) {
+      const reserved = total(rows.filter(e => e.reserved))
+      return { requests: rows.length, cost: (total(rows) - reserved) / dollar,
+        reserved: reserved / dollar, budget: cap / dollar }
     }
-  }
-  const result = await redisCommand(config, readOnly
-    ? ['ZRANGEBYSCORE', 'itog:attempts', '(' + (now - day), '+inf']
-    : ['EVAL', script, 1, 'itog:attempts', now, day, pause, limit])
-  if (readOnly) return result
-  if (!/^\d+$/.test(String(result)) || !Number.isSafeInteger(Number(result))) {
-    console.warn('redis EVAL invalid_quota')
-    throw Error('Invalid quota response')
-  }
-  return Number(result)
+    return {
+      enabled: state.enabled, daily: stats(daily, config.daily), monthly: stats(monthly, config.monthly),
+      limit: config.global, meetings: monthly.filter(e => e.success).length,
+      users: new Set(monthly.filter(e => e.who?.startsWith('user:')).map(e => e.who)).size,
+      tokens: monthly.reduce((sum, e) => sum + (e.tokens || 0), 0)
+    }
+  }, enabled === undefined)
 }

@@ -1,3 +1,4 @@
+import { limits, price } from './quota.js'
 import { store } from './storage.js'
 
 const string = { type: 'string' }
@@ -78,24 +79,37 @@ async function rejectResponse(response) {
   throw new ProviderError(502, 'provider', 'Сервис обработки недоступен. Попробуйте позже.')
 }
 
-export async function summarize(text, key) {
+export function prepareRequest(text, config = limits()) {
+  const model = process.env.OPENAI_MODEL?.trim() || 'gpt-5.2'
+  if (model !== 'gpt-5.2' || !config.output)
+    throw new ProviderError(503, 'configuration', 'Проверьте модель и лимит ответа в настройках бюджета.')
+  const body = JSON.stringify({
+    model, store: false, service_tier: 'default', max_completion_tokens: config.output,
+    messages: [{ role: 'developer', content: instructions }, { role: 'user', content: text }],
+    response_format: { type: 'json_schema', json_schema: { name: 'meeting', strict: true, schema } }
+  })
+  // Conservative estimate includes serialized schema and overhead for model formatting.
+  return { body, text, amount: price(Buffer.byteLength(body) + 1024, config.output) }
+}
+
+export async function summarize(request, key, meter = {}) {
   const response = await fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
     signal: AbortSignal.timeout(45000),
     headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: process.env.OPENAI_MODEL || 'gpt-5.2',
-      store: false,
-      max_completion_tokens: 3000,
-      messages: [{ role: 'developer', content: instructions }, { role: 'user', content: text }],
-      response_format: { type: 'json_schema', json_schema: { name: 'meeting', strict: true, schema } }
-    })
+    body: request.body
   })
-  if (!response.ok) return rejectResponse(response)
-  const choice = (await response.json()).choices?.[0]
+  if (!response.ok) {
+    if ([400, 401, 403, 404, 429].includes(response.status))
+      meter.usage = { prompt_tokens: 0, completion_tokens: 0 }
+    return rejectResponse(response)
+  }
+  const result = await response.json()
+  meter.usage = result.usage
+  const choice = result.choices?.[0]
   if (choice?.finish_reason === 'length')
     throw new ProviderError(422, 'truncated', 'Ответ не поместился в лимит модели. Разделите встречу на части.')
   if (choice?.message?.refusal || choice?.finish_reason === 'content_filter')
     throw new ProviderError(422, 'refusal', 'Модель не смогла обработать эту расшифровку. Проверьте текст.')
-  return parseResult(choice.message.content, text)
+  return parseResult(choice.message.content, request.text)
 }
