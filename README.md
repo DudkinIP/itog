@@ -1,6 +1,6 @@
 # Итог
 
-[Документация системы](docs/README.md) · [BPMN](docs/summary.bpmn) · [UML Sequence](docs/sequence.md) · [ERD](docs/data.md) · [ERP](docs/resources.md) · [C4](docs/c4.md)
+[Документация системы](docs/README.md) · [BPMN](docs/summary.bpmn) · [UML Sequence](docs/sequence.md) · [ERD](docs/data.md) · [Модель Redis](docs/redis.md) · [ERP](docs/resources.md) · [C4](docs/c4.md)
 
 Вставьте расшифровку и нажмите «Подвести итоги». Резюме и задачи можно скопировать одним нажатием. «Вставить пример» заполняет только поле ввода. Для обработки примера тоже нужен доступ к модели.
 
