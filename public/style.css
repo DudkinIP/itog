@@ -154,6 +154,7 @@ dialog[open],section.ready article{animation:appear .18s ease-out}
 #metrics div{background:white;border:2px solid;border-radius:16px;box-shadow:3px 4px;padding:20px}
 #metrics div:nth-child(-n+2){background:#e2d7ff}
 #metrics b{display:block;font-size:28px;letter-spacing:-.03em}
+#metrics progress{display:block;width:100%;height:12px;margin:12px 0 6px;accent-color:#513893}
 #panel a,#adminLink{color:inherit;font-weight:bold}
 #toggle{background:#ffdc41;border:2px solid;padding:12px 16px;border-radius:12px;margin-right:20px}
 #state{font-weight:bold;color:#38205f}

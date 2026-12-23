@@ -23,7 +23,7 @@ export async function account(req) {
 
 export function isAdmin(user) {
   const email = process.env.ADMIN_EMAIL?.trim().toLowerCase()
-  return Boolean(email && user?.name === email)
+  return Boolean(email && user?.name === email && user.key === 'history:' + digest(email))
 }
 
 function view(raw) {
@@ -226,7 +226,7 @@ export async function handleAccount(req, res) {
     const sid = random()
     await store('set', 'session:' + digest(sid), JSON.stringify({ name: email, id, version: user.version }))
     setCookie(sid, ttl)
-    send(200, accountInfo({ name: email }))
+    send(200, accountInfo({ name: email, key: 'history:' + id }))
   } catch {
     fail(503, query.has('code') ? 'Не удалось проверить лимит отправки. Письмо не отправлено.' : 'Сервис временно недоступен.')
   }

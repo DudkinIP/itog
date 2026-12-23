@@ -61,6 +61,7 @@ test('reserve before provider, reconcile cached input, retain unknown charges', 
   const stats = await dashboard()
   assert.equal(stats.daily.cost, 0.003325)
   assert.equal(stats.daily.reserved, 0.04)
+  assert.equal(stats.daily.available, 0.006675)
   assert.equal(stats.tokens, 2100)
   assert.equal(stats.meetings, 1)
   advance(86400000)

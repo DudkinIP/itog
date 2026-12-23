@@ -4,12 +4,12 @@ import { dashboard } from '../quota.js'
 const page = `<!doctype html>
 <html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Бюджет · Итог</title><link rel="stylesheet" href="/style.css">
+<title>Админка · Итог</title><link rel="stylesheet" href="/style.css">
 <script defer src="/admin.js"></script></head>
 <body><main id="panel">
 <a href="/">← К встречам</a>
-<h1>Бюджет <span>Итога</span></h1>
-<p>Только запросы этого приложения. Месяц начинается в 00:00 UTC первого числа.</p>
+<h1>Бюджет и квоты</h1>
+<p>Расходы на OpenAI по запросам «Итога». Месяц начинается в 00:00 UTC первого числа.</p>
 <div id="metrics"></div>
 <p id="state" role="status">Загружаем статистику…</p>
 <button id="toggle" disabled>Управление генерацией</button>

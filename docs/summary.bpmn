@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="Itog" targetNamespace="https://www.itog-meeting.online/process">
+  <process id="Summary" name="Итоги встречи" isExecutable="false">
+    <startEvent id="N0" name="Текст готов">
+      <outgoing>F0</outgoing>
+    </startEvent>
+    <userTask id="N1" name="Отправить текст">
+      <incoming>F0</incoming>
+      <outgoing>F1</outgoing>
+    </userTask>
+    <serviceTask id="N2" name="Проверить сессию и историю">
+      <incoming>F1</incoming>
+      <outgoing>F2</outgoing>
+    </serviceTask>
+    <exclusiveGateway id="N3" name="Есть отчёт?">
+      <incoming>F2</incoming>
+      <outgoing>F3</outgoing>
+      <outgoing>F12</outgoing>
+    </exclusiveGateway>
+    <serviceTask id="N4" name="Проверить лимиты и создать резерв">
+      <incoming>F3</incoming>
+      <outgoing>F4</outgoing>
+    </serviceTask>
+    <exclusiveGateway id="N5" name="Разрешено?">
+      <incoming>F4</incoming>
+      <outgoing>F5</outgoing>
+      <outgoing>F13</outgoing>
+    </exclusiveGateway>
+    <serviceTask id="N6" name="Запросить итоги у модели">
+      <incoming>F5</incoming>
+      <outgoing>F6</outgoing>
+    </serviceTask>
+    <serviceTask id="N7" name="Учесть расход или оставить резерв">
+      <incoming>F6</incoming>
+      <outgoing>F7</outgoing>
+    </serviceTask>
+    <exclusiveGateway id="N8" name="Получен отчёт?">
+      <incoming>F7</incoming>
+      <outgoing>F8</outgoing>
+      <outgoing>F14</outgoing>
+    </exclusiveGateway>
+    <serviceTask id="N9" name="Сохранить итоги в истории">
+      <incoming>F8</incoming>
+      <outgoing>F9</outgoing>
+    </serviceTask>
+    <exclusiveGateway id="N10" name="">
+      <incoming>F9</incoming>
+      <incoming>F12</incoming>
+      <outgoing>F10</outgoing>
+    </exclusiveGateway>
+    <userTask id="N11" name="Просмотреть итоги">
+      <incoming>F10</incoming>
+      <outgoing>F11</outgoing>
+    </userTask>
+    <endEvent id="N12" name="Итоги показаны">
+      <incoming>F11</incoming>
+    </endEvent>
+    <endEvent id="N13" name="Отказ по лимиту">
+      <incoming>F13</incoming>
+    </endEvent>
+    <endEvent id="N14" name="Ошибка модели">
+      <incoming>F14</incoming>
+    </endEvent>
+    <sequenceFlow id="F0" sourceRef="N0" targetRef="N1"/>
+    <sequenceFlow id="F1" sourceRef="N1" targetRef="N2"/>
+    <sequenceFlow id="F2" sourceRef="N2" targetRef="N3"/>
+    <sequenceFlow id="F3" sourceRef="N3" targetRef="N4" name="Нет"/>
+    <sequenceFlow id="F4" sourceRef="N4" targetRef="N5"/>
+    <sequenceFlow id="F5" sourceRef="N5" targetRef="N6" name="Да"/>
+    <sequenceFlow id="F6" sourceRef="N6" targetRef="N7"/>
+    <sequenceFlow id="F7" sourceRef="N7" targetRef="N8"/>
+    <sequenceFlow id="F8" sourceRef="N8" targetRef="N9" name="Да"/>
+    <sequenceFlow id="F9" sourceRef="N9" targetRef="N10"/>
+    <sequenceFlow id="F10" sourceRef="N10" targetRef="N11"/>
+    <sequenceFlow id="F11" sourceRef="N11" targetRef="N12"/>
+    <sequenceFlow id="F12" sourceRef="N3" targetRef="N10" name="Да"/>
+    <sequenceFlow id="F13" sourceRef="N5" targetRef="N13" name="Нет"/>
+    <sequenceFlow id="F14" sourceRef="N8" targetRef="N14" name="Нет"/>
+  </process>
+  <bpmndi:BPMNDiagram id="Diagram">
+    <bpmndi:BPMNPlane id="Plane" bpmnElement="Summary">
+      <bpmndi:BPMNShape id="Shape0" bpmnElement="N0">
+        <dc:Bounds x="22" y="152" width="36" height="36"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="0" y="198" width="108" height="28"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape1" bpmnElement="N1">
+        <dc:Bounds x="105" y="130" width="130" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape2" bpmnElement="N2">
+        <dc:Bounds x="285" y="130" width="130" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape3" bpmnElement="N3" isMarkerVisible="true">
+        <dc:Bounds x="490" y="145" width="50" height="50"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="461" y="207" width="108" height="28"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape4" bpmnElement="N4">
+        <dc:Bounds x="625" y="130" width="130" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape5" bpmnElement="N5" isMarkerVisible="true">
+        <dc:Bounds x="825" y="145" width="50" height="50"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="796" y="113" width="108" height="28"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape6" bpmnElement="N6">
+        <dc:Bounds x="945" y="130" width="130" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape7" bpmnElement="N7">
+        <dc:Bounds x="1125" y="130" width="130" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape8" bpmnElement="N8" isMarkerVisible="true">
+        <dc:Bounds x="1325" y="145" width="50" height="50"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="1296" y="113" width="108" height="28"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape9" bpmnElement="N9">
+        <dc:Bounds x="1445" y="130" width="130" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape10" bpmnElement="N10" isMarkerVisible="true">
+        <dc:Bounds x="1645" y="145" width="50" height="50"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape11" bpmnElement="N11">
+        <dc:Bounds x="1745" y="130" width="130" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape12" bpmnElement="N12">
+        <dc:Bounds x="1932" y="152" width="36" height="36"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="1896" y="198" width="108" height="28"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape13" bpmnElement="N13">
+        <dc:Bounds x="832" y="317" width="36" height="36"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="796" y="363" width="108" height="28"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape14" bpmnElement="N14">
+        <dc:Bounds x="1332" y="317" width="36" height="36"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="1296" y="363" width="108" height="28"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Edge0" bpmnElement="F0">
+        <di:waypoint x="58" y="170"/>
+        <di:waypoint x="105" y="170"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge1" bpmnElement="F1">
+        <di:waypoint x="235" y="170"/>
+        <di:waypoint x="285" y="170"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge2" bpmnElement="F2">
+        <di:waypoint x="415" y="170"/>
+        <di:waypoint x="490" y="170"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge3" bpmnElement="F3">
+        <di:waypoint x="540" y="170"/>
+        <di:waypoint x="625" y="170"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="555" y="145" width="28" height="16"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge4" bpmnElement="F4">
+        <di:waypoint x="755" y="170"/>
+        <di:waypoint x="825" y="170"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge5" bpmnElement="F5">
+        <di:waypoint x="875" y="170"/>
+        <di:waypoint x="945" y="170"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="890" y="145" width="28" height="16"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge6" bpmnElement="F6">
+        <di:waypoint x="1075" y="170"/>
+        <di:waypoint x="1125" y="170"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge7" bpmnElement="F7">
+        <di:waypoint x="1255" y="170"/>
+        <di:waypoint x="1325" y="170"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge8" bpmnElement="F8">
+        <di:waypoint x="1375" y="170"/>
+        <di:waypoint x="1445" y="170"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="1390" y="145" width="28" height="16"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge9" bpmnElement="F9">
+        <di:waypoint x="1575" y="170"/>
+        <di:waypoint x="1645" y="170"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge10" bpmnElement="F10">
+        <di:waypoint x="1695" y="170"/>
+        <di:waypoint x="1745" y="170"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge11" bpmnElement="F11">
+        <di:waypoint x="1875" y="170"/>
+        <di:waypoint x="1932" y="170"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge12" bpmnElement="F12">
+        <di:waypoint x="515" y="145"/>
+        <di:waypoint x="515" y="35"/>
+        <di:waypoint x="1670" y="35"/>
+        <di:waypoint x="1670" y="145"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="525" y="65" width="28" height="16"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge13" bpmnElement="F13">
+        <di:waypoint x="850" y="195"/>
+        <di:waypoint x="850" y="317"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="860" y="245" width="28" height="16"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge14" bpmnElement="F14">
+        <di:waypoint x="1350" y="195"/>
+        <di:waypoint x="1350" y="317"/>
+        <bpmndi:BPMNLabel><dc:Bounds x="1360" y="245" width="28" height="16"/></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</definitions>

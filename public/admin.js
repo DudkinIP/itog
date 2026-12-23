@@ -16,7 +16,13 @@ function card(label, value, note) {
 }
 
 function spending(label, stats) {
-  return card(label, usd(stats.cost), 'Резерв ' + usd(stats.reserved) + ' · Лимит ' + usd(stats.budget))
+  const box = card(label, usd(stats.cost), 'Резерв ' + usd(stats.reserved) + ' · Лимит ' + usd(stats.budget))
+  const bar = document.createElement('progress')
+  bar.max = stats.budget || 1
+  bar.value = stats.budget - stats.available
+  bar.setAttribute('aria-label', 'Расход с резервом · ' + label)
+  box.append(bar, 'Доступно ' + usd(stats.available))
+  return box
 }
 
 async function load(mode) {
@@ -32,7 +38,10 @@ async function load(mode) {
       card('Запросы', data.daily.requests + ' из ' + data.limit, 'За последние 24 часа'),
       card('Встречи', data.meetings, 'Успешные обработки за месяц'),
       card('Пользователи', data.users, 'Аккаунты с запросами за месяц'),
-      card('Токены', data.tokens.toLocaleString('ru'), 'По ответам модели за месяц')
+      card('Токены', data.tokens.toLocaleString('ru'), 'По ответам модели за месяц'),
+      card('Заявки из Telegram', data.pending, 'Ждут решения в боте'),
+      card('Активные прибавки', data.bonuses, 'Аккаунты с повышенным лимитом'),
+      card('Осталось запросов', Math.max(0, data.limit - data.daily.requests), 'Общая квота за 24 часа без учёта бюджета')
     )
     enabled = data.enabled
     state.textContent = enabled ? 'Генерация включена' : 'Новые обращения к модели отключены'

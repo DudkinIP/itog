@@ -217,6 +217,7 @@ test('Email verification, password reset, private history, deletion and logout',
   assert.equal((await webhook(start, 'wrong')).status, 403)
   assert.equal((await webhook(start)).status, 200)
   assert.equal(messages[0].chat_id, '123')
+  assert.equal((await dashboard()).pending, 1)
   assert.ok(messages[0].text.includes(email))
   await webhook(start)
   assert.equal(messages.filter(m => m.chat_id === '123').length, 1)
@@ -229,9 +230,12 @@ test('Email verification, password reset, private history, deletion and logout',
   await click(123)
   await click(123)
   assert.equal(await quota(), 10)
+  assert.equal((await dashboard()).bonuses, 1)
+  assert.equal((await dashboard()).pending, 0)
   assert.equal(messages.filter(m => m.chat_id === 45 && m.text.startsWith('Одобрено')).length, 1)
   now += 86400001
   assert.equal(await quota(), 5)
+  assert.equal((await dashboard()).bonuses, 0)
   const bob = await register('bob@example.com', 'test-password-2')
   now += 61000
   await register(email, 'changed-password')
@@ -245,7 +249,13 @@ test('Email verification, password reset, private history, deletion and logout',
     method: 'POST', headers: { cookie, 'x-itog': '1', 'sec-fetch-site': 'same-origin' }
   })
   assert.equal((await control(alice, 'disable')).status, 403)
-  process.env.ADMIN_EMAIL = email
+  process.env.ADMIN_EMAIL = '  ' + email.toUpperCase() + '  '
+  assert.equal((await profile(alice)).admin, true)
+  assert.equal((await profile(bob)).admin, false)
+  assert.equal((await request(panel + '?stats', { headers: { cookie: first } })).status, 403)
+  assert.equal((await request(origin + '/admin', { headers: { cookie: bob } })).status, 403)
+  assert.equal((await request(panel + '?mode=disable', { method: 'POST', headers: {
+    cookie: alice, 'x-itog': '1', 'sec-fetch-site': 'cross-site' } })).status, 403)
   assert.equal((await request(origin + '/admin')).status, 403)
   assert.equal((await request(origin + '/admin', { headers: { cookie: alice } })).status, 200)
   assert.equal((await request(panel + '?stats', { headers: { cookie: bob } })).status, 403)

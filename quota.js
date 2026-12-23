@@ -114,14 +114,18 @@ export function dashboard(enabled) {
   return ledger(state => {
     if (typeof enabled === 'boolean') state.enabled = enabled
     const config = limits()
-    const { daily, monthly } = windows(state, Date.now())
+    const now = Date.now()
+    const { daily, monthly } = windows(state, now)
+    const requests = (state.requests || []).filter(r => r.until > now)
     function stats(rows, cap) {
       const reserved = total(rows.filter(e => e.reserved))
       return { requests: rows.length, cost: (total(rows) - reserved) / dollar,
-        reserved: reserved / dollar, budget: cap / dollar }
+        reserved: reserved / dollar, budget: cap / dollar, available: Math.max(0, cap - total(rows)) / dollar }
     }
     return {
       enabled: state.enabled, daily: stats(daily, config.daily), monthly: stats(monthly, config.monthly),
+      pending: requests.filter(r => !r.decision).length,
+      bonuses: requests.filter(r => r.decision === 'yes').length,
       limit: config.global, meetings: monthly.filter(e => e.success).length,
       users: new Set(monthly.filter(e => e.who?.startsWith('user:')).map(e => e.who)).size,
       tokens: monthly.reduce((sum, e) => sum + (e.tokens || 0), 0)
