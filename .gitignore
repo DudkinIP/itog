@@ -1,0 +1,12 @@
+.env
+/ConnectDB.java
+.env.*
+!.env.example
+.idea/
+*.iml
+.vercel/
+node_modules/
+checks/package-lock.json
+*.zip
+.quota.sqlite*
+.accounts.sqlite*

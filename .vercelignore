@@ -1,0 +1,13 @@
+.env
+ConnectDB.java
+docs
+.env.*
+*.sqlite*
+.git
+.idea
+*.iml
+*.zip
+*.test.js
+checks
+.github
+node_modules
