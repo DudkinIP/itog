@@ -61,7 +61,8 @@ test('HTTP API', async t => {
   assert.equal((await dashboard()).tokens, 6000)
   const blocked = await post('Повтор')
   assert.deepEqual(await status(), { limit: 10, remaining: 9, cooldownMs: 10000, nextAt: now + 86400000,
-    personalLimit: 10, personalRemaining: 9, personalNextAt: now + 86400000, maxInput: 20000, enabled: true, budgetFull: false })
+    personalLimit: 10, personalRemaining: 9, personalNextAt: now + 86400000, maxInput: 20000, maxFileSize: 10_000_000,
+    enabled: true, budgetFull: false })
   assert.equal(blocked.status, 429)
   assert.equal(blocked.headers.get('retry-after'), '10')
   assert.equal(provider.mock.callCount(), 1)
