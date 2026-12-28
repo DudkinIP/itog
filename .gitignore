@@ -10,3 +10,4 @@ checks/package-lock.json
 *.zip
 .quota.sqlite*
 .accounts.sqlite*
+/local-presentation/
